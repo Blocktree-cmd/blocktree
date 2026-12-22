@@ -1,0 +1,1234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>block-tree</title>
+<meta name="claude:search" content="A crafting recipe tree for a Minecraft modpack. Search an item and every ingredient needed to make it branches out below it as a tree of item icons, all the way back to raw materials, with loops cut off. Pan and zoom like a block editor, click any item for its recipe, and see total raw materials. Like JEI or a recipe calculator drawn as a tree.">
+<style>
+:root{color-scheme:dark;--bg:#1b1f27;--pan:#232832;--pan2:#2a303b;--line:#353c49;--ink:#d7dbe2;--mute:#8a93a3;--acc:#3d7bd9;--raw:#e0b43c;--loop:#e0455a;--fluid:#4fb3e8;--rep:#b05fd6}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.45 "Segoe UI",system-ui,-apple-system,sans-serif;overflow:hidden}
+button,input,select{font:inherit;color:inherit}
+button{background:var(--pan2);border:1px solid var(--line);border-radius:3px;padding:3px 9px;cursor:pointer;min-height:26px}
+button:hover{border-color:var(--acc)}button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+input,select{background:#1a1e25;border:1px solid var(--line);border-radius:3px;padding:3px 6px;min-height:26px}
+:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:640px){.jw{min-width:0;font-size:12px}.jfoot .note{display:none}.jtab{width:36px;height:36px}.jtab .ic{transform:scale(1.4)}}
+.ic{display:inline-block;width:16px;height:16px;background-image:url(atlas.webp);image-rendering:pixelated;flex:none;vertical-align:middle}
+#app{display:grid;grid-template-rows:28px 36px minmax(0,1fr) 26px;grid-template-columns:44px minmax(0,1fr) 320px;height:100vh;height:100dvh}
+@media(max-width:820px){#app{grid-template-columns:44px minmax(0,1fr);grid-template-rows:28px auto minmax(0,1fr) 40vh 26px}#side{grid-column:1/-1!important;grid-row:4!important;border-left:0!important;border-top:1px solid var(--line)}#status{grid-row:5!important}}
+@media(max-width:700px){#menu .m{display:none}#legend{display:none}#status>span:first-child{display:none}
+  #opts{gap:4px 8px;padding:4px 8px;font-size:12px}#opts .lbl{display:none}#sw{flex:1 1 100%}#opts label{gap:3px}#opts input[type=range]{width:64px!important}
+  #hot button{width:32px;height:32px}#hot button .ic{transform:scale(1.25)}#hot{bottom:6px}}
+</style>
+</head>
+<body>
+<div id="splash"><img src="blocktree.gif" alt="Blocktree" width="300" height="300"><div id="load">Loading recipes…</div></div>
+<div id="app">
+
+<style>
+#menu{grid-column:1/-1;display:flex;align-items:center;gap:14px;padding:0 10px;background:#161a21;border-bottom:1px solid var(--line);white-space:nowrap;overflow:hidden}
+#menu b{font-weight:600}#menu .t{color:var(--mute);overflow:hidden;text-overflow:ellipsis}
+#menu .m{color:var(--ink);opacity:.85}
+</style>
+<div id="menu"><b>block-tree</b><span class="m">Modern Civilization &amp; Warfare</span><span class="t" id="title">Loading recipes…</span></div>
+
+<style>
+#opts{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:4px 10px;background:var(--pan);border-bottom:1px solid var(--line)}
+#opts .lbl{font-weight:600;margin-right:4px}
+#opts label{display:flex;align-items:center;gap:5px;color:var(--mute)}
+#sw{position:relative;flex:0 1 300px}
+#q{width:100%}
+#sug{position:absolute;z-index:20;top:100%;left:0;right:0;max-height:60vh;overflow:auto;background:var(--pan);border:1px solid var(--line);display:none;box-shadow:0 8px 24px #0008}
+#sug div{display:flex;gap:8px;align-items:center;padding:5px 8px;cursor:pointer}
+#sug div small{color:var(--mute);margin-left:auto;font-size:11px}
+#sug div.on,#sug div:hover{background:var(--acc);color:#fff}#sug div.on small,#sug div:hover small{color:#dde}
+#amt{width:64px}
+</style>
+<div id="opts">
+  <span class="lbl">Tree</span>
+  <div id="sw"><input id="q" placeholder="Item to make… e.g. blue meth, precision mechanism" autocomplete="off" aria-label="Item to make"><div id="sug" role="listbox"></div></div>
+  <label>Amount <input id="amt" type="number" min="1" value="1"></label>
+  <label>Layout <select id="layout"><option value="td">Top down</option><option value="lr">Left to right</option></select></label>
+  <label title="Add the machines each step needs, like the Mechanical Press or Mixer"><input type="checkbox" id="mach" checked> Machines</label>
+  <label title="Draw an item fully only the first time it appears"><input type="checkbox" id="rep" checked> Fold repeats</label>
+  <label title="Round each machine run up to a whole craft"><input type="checkbox" id="whole" checked> Whole crafts</label>
+  <label title="Show what each item costs in its rawest materials (shown in the Item tab when you click a block)"><input type="checkbox" id="rcost"> Raw cost</label>
+  <label title="How many levels to draw">Depth <input id="depth" type="range" min="1" max="30" value="30" style="width:90px"><span id="depthv">all</span></label>
+</div>
+
+<style>
+#tools{grid-row:3;display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 0;background:var(--pan);border-right:1px solid var(--line)}
+#tools button{width:32px;height:32px;padding:0;display:grid;place-items:center;border-color:transparent;background:transparent}
+#tools button.on{background:var(--acc)}#tools button:hover{border-color:var(--acc)}
+#tools svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#tools hr{width:24px;border:0;border-top:1px solid var(--line);margin:4px 0}
+</style>
+<div id="tools">
+  <button id="tSel" class="on" title="Inspect: click a block, drag to move around"><svg viewBox="0 0 24 24"><path d="M5 3l14 8-6 2-2 6z"/></svg></button>
+  <button id="tPan" title="Pan: left drag moves the view"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/></svg></button>
+  <hr>
+  <button id="tFit" title="Fit the whole tree (Home)"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><rect x="8" y="8" width="8" height="8"/></svg></button>
+  <button id="tFocus" title="Focus the selected block (F)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
+  <button id="tRoot" title="Select the top item"><svg viewBox="0 0 24 24"><path d="M12 3l8 5v8l-8 5-8-5V8z"/><path d="M12 13v8M12 13l8-5M12 13L4 8"/></svg></button>
+  <hr>
+  <button id="tBm" title="Bookmarks (B)"><i></i></button>
+  <button id="tCat" title="All craftable items, A to Z (C)"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6"/><rect x="14" y="4" width="6" height="6"/><rect x="4" y="14" width="6" height="6"/><rect x="14" y="14" width="6" height="6"/></svg></button>
+  <button id="tGuide" title="Machine guide: every machine and what it does (G)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg></button>
+  <button id="tLbl" class="on" title="Show labels (L)"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h13"/></svg></button>
+</div>
+
+<style>
+#view{grid-row:3;position:relative;overflow:hidden;background:var(--bg)}
+#cv{display:block;width:100%;height:100%;touch-action:none;outline:none}
+#labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+#labels div{position:absolute;transform:translate(-50%,-100%);white-space:nowrap;font-size:11px;padding:1px 5px;background:#12151bcc;border-radius:2px;color:#e6e9ee}
+#labels div b{color:#9cc2ff;font-weight:600;margin-left:4px}
+#labels div.root{font-size:14px;padding:3px 8px;background:var(--acc)}#labels div.root b{color:#fff}
+#ttabs{position:absolute;top:0;left:0;right:0;height:32px;display:flex;gap:2px;padding:4px 6px 0;background:#14171d;border-bottom:1px solid var(--line);overflow-x:auto;z-index:3;scrollbar-width:thin}
+#ttabs[hidden]{display:none}
+#ttabs .tt{display:flex;align-items:center;gap:6px;padding:0 6px 0 8px;height:28px;max-width:220px;border:1px solid var(--line);border-bottom:0;border-radius:4px 4px 0 0;background:#1b1f27;color:var(--mute);font-size:12px;cursor:pointer;flex:0 0 auto;animation:popIn .14s ease-out}
+#ttabs .tt.on{background:#232a36;color:var(--ink);border-color:#3d7bd9}
+#ttabs .tt span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#ttabs .tt i{font-style:normal;width:16px;height:16px;line-height:15px;text-align:center;border-radius:3px;color:var(--mute)}#ttabs .tt i:hover{background:#3a4150;color:#fff}
+#view.hastabs #legend{top:40px}
+#legend{position:absolute;top:8px;right:10px;display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11px;color:var(--mute);justify-content:flex-end}
+#legend span::before{content:"";display:inline-block;width:9px;height:9px;margin-right:5px;vertical-align:-1px;background:var(--c)}
+#splash{position:fixed;inset:0;z-index:100;background:#15181c;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;transition:opacity .45s ease}
+#splash img{width:min(300px,70vw);height:auto;image-rendering:auto}
+#splash.out{opacity:0;pointer-events:none}
+#load{color:#6b7684;font-size:13px;min-height:18px;margin-top:-18px}
+#hot{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);display:flex;gap:2px;padding:3px;background:#111419dd;border:1px solid var(--line);border-radius:3px;max-width:calc(100% - 20px);overflow-x:auto}
+#hot button{position:relative;width:40px;height:40px;padding:0;display:grid;place-items:center;background:#1e232c;border-color:#2c323d}
+#hot button .ic{transform:scale(1.6)}
+#hot button i{position:absolute;right:2px;bottom:0;font-style:normal;font-size:10px;font-weight:700;text-shadow:0 1px 2px #000}
+#hot:empty{display:none}
+#guide{position:absolute;left:0;top:0;bottom:0;width:min(440px,100%);background:var(--pan);border-right:1px solid var(--line);display:flex;flex-direction:column;z-index:15;box-shadow:8px 0 24px #0006}
+#guide[hidden],#cat[hidden],#jei[hidden],#bmk[hidden]{display:none}
+@keyframes slideIn{from{transform:translateX(-24px);opacity:0}to{transform:none;opacity:1}}
+@keyframes popIn{from{opacity:0}to{opacity:1}}@keyframes riseIn{from{transform:translateY(10px) scale(.98);opacity:0}to{transform:none;opacity:1}}
+#guide:not([hidden]),#cat:not([hidden]),#bmk:not([hidden]){animation:slideIn .18s ease-out}
+#jei:not([hidden]){animation:popIn .15s ease-out}#jei:not([hidden]) .jwrap{animation:riseIn .2s ease-out}
+#sug{animation:popIn .1s ease-out}
+#pane>*{animation:popIn .14s ease-out}
+#bmk{position:absolute;left:0;top:0;bottom:0;width:min(400px,100%);background:var(--pan);border-right:1px solid var(--line);display:flex;flex-direction:column;z-index:16;box-shadow:8px 0 24px #0006}
+#bmk .gh{display:flex;gap:6px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line)}
+#bml{flex:1;overflow:auto;padding:6px 10px}
+#bml .ci{display:flex;align-items:center;gap:8px;padding:4px;border-radius:3px;cursor:pointer}#bml .ci:hover{background:var(--pan2)}#bml .ci small{margin-left:auto;color:var(--mute);font-size:11px}
+#tBm i{width:18px;height:18px;background:var(--j-bookmark-button-enabled) 0 0/100% 100%;image-rendering:pixelated;display:block}
+:root{--j-slot:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABIAAAASAgMAAAAroGbEAAAACVBMVEU3Nzf///+Li4uUJwCbAAAAGUlEQVR4XmMAAQUGrVWrVk2gITk1NDQ0AAA0SS2FZIxHfwAAAABJRU5ErkJggg==);--j-output-slot:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABoAAAAaCAIAAAAmKNuZAAAACXBIWXMAAAsTAAALEwEAmpwYAAAAN0lEQVRIiWM0NzdnoBIICQlhgVBUMa6kpISJKgbBwahxo8aNGjdq3Khxo8YNbeMYuru7/1MPAADqM1CDkXsfzgAAAABJRU5ErkJggg==);--j-recipe-arrow:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABYAAAAQCAYAAAAS7Y8mAAAACXBIWXMAAAsTAAALEwEAmpwYAAAAXUlEQVQ4jc3SSQrAMAwDQKl/1iv8aPcUKCELxApUdw/emJn4VSJi2dFzCy/BK7wMz3ALPMJtcI9zd92TSOIVGDCvokUSeVo8m1QSAXPHDbXCX9QG96gFHqGl7N70BRK5JvaX+Z6nAAAAAElFTkSuQmCC);--j-recipe-arrow-filled:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABYAAAAQCAYAAAAS7Y8mAAAACXBIWXMAAAsTAAALEwEAmpwYAAAAaklEQVQ4jbXQUQ6AMAgD0GI8LDsRx61fmjmHH6xrwleTB8FIohgCsKw8qmqHb4FTXAFPcRX8wZXwCz/HTSLc1Bc/+Ba4tQZz99IrIiJFI8JAsjqfuDvvXgb3qAweUQk8Q5fhDF2C/1CSuACW16kT7EOvcQAAAABJRU5ErkJggg==);--j-shapeless-icon:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgAQMAAABJtOi3AAAABlBMVEX///+Li4savzw3AAAAAnRSTlMA/1uRIrUAAABlSURBVHjaVY6xDcAgDAQ/oqBkBEZhNBiNKEXWYARKCgvnMYqiuDjJ0v/ZAFDxom8IgmAiChRJoSUTVbmehL9Gh7s7w6GxFiuRCpt51SdVhxBuMOI7w9pW1wSmWlLT26Hv7u+XPQ+rlzubWh17dAAAAABJRU5ErkJggg==);--j-flame:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAA4AAAAOBAMAAADtZjDiAAAAElBMVEX//////x//tgCLi4v////YTEUcEnUyAAAAAXRSTlMAQObYZgAAAFxJREFUeF4NitEJxCAUBCcvsYE88+8RC1iwAtECvEv6r+UeAwvLDAmIwRaLn6AQiORcAeYYJ2wjbBffm1OfRX1SV5wsu3Q4s9hQdV6PMj8cY+tMUW+bqoW90bS3PyxxC3q8U6j0AAAAAElFTkSuQmCC);--j-flame-empty:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAA4AAAAOCAYAAAAfSC3RAAAACXBIWXMAAAsTAAALEwEAmpwYAAAAZUlEQVQokaVRwQ0AIQhT1mItttC1mKv38nIaK8RrYoKAtpQKoNxARtB7T/0w+iRqpADwntYasvdrxuOMZlbX/O8ZhbFF+YnRzOqJ5VunUqO9Tg+ZQbu6ZCSuUNXYVSb56CqDu5cH5FBX7rhcaxoAAAAASUVORK5CYII=);--j-recipe-plus-sign:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAA0AAAANCAYAAABy6+R8AAAACXBIWXMAAAsTAAALEwEAmpwYAAAAMUlEQVQokWP8//8/Azro6emBC5aUlDCiyzNh6CACDHJNjN3d3ZghQQubyHPeaDxBAACgmBCyhUF/RwAAAABJRU5ErkJggg==);--j-gui-background:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABABAMAAABYR2ztAAAAD1BMVEX///////8AAADGxsZVVVXYJu4SAAAAAXRSTlMAQObYZgAAAEVJREFUeF7tykERgDAMRcE3cQA1kHZw0CjI1L8mUPBPHP+eF5aSEJdyw5Rh5Be2UM0c/wQHBwcHBweH00QdpeGRISGWwgvd+oZmp5eI2QAAAABJRU5ErkJggg==);--j-single-recipe-background:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABABAMAAABYR2ztAAAAD1BMVEUAAADGxsaZmZnY2Nizs7MeEw5QAAAAAXRSTlMAQObYZgAAADJJREFUSMdjYFDCCxgYmIzxAgUGZUG8wGlUwaiCUQWjCkYVjCoYVTC4FDC54AUKBJsHABqbpWOypt0DAAAAAElFTkSuQmCC);--j-recipe-catalyst-slot-background:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABIAAAASAgMAAAAroGbEAAAACVBMVEU3Nzf///+Li4uUJwCbAAAAGUlEQVR4XmMAAQUGrVWrVk2gITk1NDQ0AAA0SS2FZIxHfwAAAABJRU5ErkJggg==);--j-catalyst-tab:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABwAAAAcBAMAAACAI8KnAAAAD1BMVEUAAADGxsb///8AAABVVVWHoqIEAAAAAXRSTlMAQObYZgAAADVJREFUGNNjYDBGAAMGBmYlJMDAYITOFUQAIFdxlEsml1nEBQ6AXAYTOM9REchlhseJkSIDAO54JOdK/YdcAAAAAElFTkSuQmCC);--j-tab-selected:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYBAMAAAASWSDLAAAAD1BMVEX///8AAAD////GxsZVVVXocZtUAAAAAXRSTlMAQObYZgAAAC9JREFUeF5jYBCEAQEGBkYlGFBkYBCCc5QFgBxjKDBxZBBSHikcJQTHiEHJGA6UABgcMt/a/IVyAAAAAElFTkSuQmCC);--j-tab-unselected:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYBAMAAAASWSDLAAAAD1BMVEX///////8AAACLi4tVVVWi/eu4AAAAAXRSTlMAQObYZgAAACxJREFUeF5jYFCCAQUGBiZBGBBiYFCEc4QVgBxjKDBxYlAUHsYcJSTAgBMAAD0ZLSdxUe50AAAAAElFTkSuQmCC);--j-button-enabled:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABQAAAAUBAMAAAB/pwA+AAAAKlBMVEVubm4AAABsbGxwcHCqqqp0dHRWVlZpaWmmpqZYWFhTU1N3d3dkZGRPT08wpUhxAAAApUlEQVQI102PIQ6DQBBFf2fSoNusQE7GYBCbklXYFUgSwgFqSIra7Bm4AKaeM3CS3qhDRcNXLy9PzOD2H1zslm6JMV7gMHowh2qDy7B50BMlhAfZf/aqAgLJilKDQhNZ4HpwD7OG6QH4UByYKfMOFB84HOtJzV4JQgPCCudRicLTEXCdSOtkQatSCbWNIcZGWmvthuA1AzysZ7zP8zxNr+m9nR76AsvgIoAmKYsSAAAAAElFTkSuQmCC);--j-button-highlight:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABQAAAAUBAMAAAB/pwA+AAAALVBMVEVubm7///9sbGxxcXGrq6tVVVVpaWl0dHR2dnanp6dXV1dRUVF5eXlkZGROTk6K8NyPAAAAqklEQVQI102PIQ6DQBREp38TWttmDe7nCxzJpohFINcgEZhiNpyABFPPFbgAogfgDD1Jb9K/FQ2jJpMn3uD6D2xo13YNIZxg8XQwpi522BEaB+qQg83M7996FgaBeEMuXiCRFLATzARdtcY74Oos1ZFGswDZBxYpE4muFwLTDL/BOhQscJQAU0aSMirQCBdMTdUlnYrrBV4dvBM1Mst2rLdhGPr+0b/2w6EvLiMjL0jtrd0AAAAASUVORK5CYII=);--j-arrow-next:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAkAAAAHCAYAAADam2dgAAAAOElEQVQY043KsQ3AMAwEsVO2uv0LjfVpE9sCzJqVhI8AxeJhl5u0xSn94phU1IxJBaC765jWAPACSg0PX62qwUYAAAAASUVORK5CYII=);--j-arrow-previous:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAkAAAAHCAYAAADam2dgAAAAMklEQVQY02P8//8/Axbwn4GBgRHGYcKhgMHS0vI/LkVYjWUipABdESMxinAqxOZwDIUAMVcItbrDRMwAAAAASUVORK5CYII=);--j-bookmark-button-enabled:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQBAMAAADt3eJSAAAAD1BMVEX///+VlZVxcXEAAAAxMTFVkpRvAAAAAXRSTlMAQObYZgAAAE9JREFUeF5lztENwCAIhOFLmMB2AtEBLDiBuP9MhYY0afo/fbmnA0ijAVwlGqAjFxIr5awOU+YWy2qO+kXf7/KDJJolZtcHffF2QNgL5I0bCg8Sh/ZHlv8AAAAASUVORK5CYII=);--j-bookmark-button-disabled:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQBAMAAADt3eJSAAAAD1BMVEX///+VlZVxcXEAAAAxMTFVkpRvAAAAAXRSTlMAQObYZgAAAFBJREFUeF5dztEJwDAIRVHBCWwniHGAVDOByf4zVVuh0Pd1uAgIgJYbABflBuBRBXURnS2wjLln8R5oL7wg+1++Gy30VZhiD8R5B0A5lqg3bh0PEsfCrXpPAAAAAElFTkSuQmCC);--j-recipe-bookmark:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAkAAAAJAgMAAACd/+6DAAAACVBMVEUAAAD///84ODhmIzM8AAAAAXRSTlMAQObYZgAAABpJREFUCNdjAAHWECAOQ8PTGBjY2hgYmJgYADCGAvGjA2fHAAAAAElFTkSuQmCC);--j-tag-badge:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAkAAAAJCAQAAABKmM6bAAAAK0lEQVQI12NgIAH8/w/BIMAIE4BygXwmGMOeAYTt/hOrigkhC8KHGLHaDgA9KwxG/P82yQAAAABJRU5ErkJggg==)}
+#jei{position:absolute;inset:0;background:#000a;z-index:30;display:grid;place-items:center;padding:10px;overflow:auto}
+.jwrap{display:flex;align-items:flex-start;gap:0;max-width:100%}
+.jw{border-style:solid;border-width:calc(8px*var(--u,3));border-image:var(--j-gui-background) 16 fill / 24px repeat;image-rendering:pixelated;padding:0 4px 2px;min-width:300px;color:#404040;font:600 14px/1.3 "Segoe UI",system-ui,sans-serif;margin-left:-4px}
+.jcats{margin-top:calc(32px*var(--u,3));border-style:solid;border-width:12px;border-image:var(--j-catalyst-tab) 8 fill / 12px repeat;image-rendering:pixelated;display:flex;flex-direction:column;gap:3px;padding:2px}
+.jcats:empty{display:none}
+.jcats .s{width:calc(18px*var(--u,3));height:calc(18px*var(--u,3));background:var(--j-recipe-catalyst-slot-background) 0 0/100% 100%;image-rendering:pixelated;display:grid;place-items:center;cursor:pointer}
+.jtabs{display:flex;gap:2px;margin:-14px 0 6px;flex-wrap:wrap}
+.jtab{width:48px;height:48px;background:var(--j-tab-unselected) 0 0/100% 100%;image-rendering:pixelated;display:grid;place-items:center;border:0;padding:0;cursor:pointer;min-height:0}
+.jtab.on{background-image:var(--j-tab-selected)}
+.jtab .ic{transform:scale(1.9)}
+.jbar{display:flex;align-items:center;gap:8px;margin:2px 0}
+.jbar span{flex:1;text-align:center;color:#404040}
+.jbtn{width:30px;height:30px;min-height:0;padding:0;border:0;background:var(--j-button-enabled) 0 0/100% 100%;image-rendering:pixelated;display:grid;place-items:center;cursor:pointer}
+.jbtn:hover{background-image:var(--j-button-highlight)}
+.jbtn i{width:14px;height:11px;background:var(--j-arrow-next) 0 0/100% 100%;image-rendering:pixelated}.jbtn i.al{background-image:var(--j-arrow-previous)}
+.jrec{position:relative;border-style:solid;border-width:12px;border-image:var(--j-single-recipe-background) 16 fill / 12px repeat;image-rendering:pixelated;margin:6px 0;display:flex;justify-content:center;padding:6px}
+#jbody{position:relative}
+.jbmk{position:absolute;right:2px;top:2px;width:27px;height:27px;min-height:0;padding:0;border:0;background:var(--j-recipe-bookmark) 0 0/100% 100%;image-rendering:pixelated;opacity:.45;cursor:pointer}
+.jbmk.on{opacity:1;background-image:var(--j-bookmark-button-enabled)}
+.jl{position:absolute;image-rendering:pixelated}
+.jl.slot{width:calc(18px*var(--u,3));height:calc(18px*var(--u,3));background:var(--j-slot) 0 0/100% 100%}
+.jl.out{width:calc(26px*var(--u,3));height:calc(26px*var(--u,3));background:var(--j-output-slot) 0 0/100% 100%}
+.jl.arrow{width:calc(22px*var(--u,3));height:calc(16px*var(--u,3));background:var(--j-recipe-arrow) 0 0/100% 100%}
+.jl.flame{width:calc(14px*var(--u,3));height:calc(14px*var(--u,3));background:var(--j-flame) 0 0/100% 100%}
+.jl.plus{width:calc(13px*var(--u,3));height:calc(13px*var(--u,3));background:var(--j-recipe-plus-sign) 0 0/100% 100%}
+.jl.shapeless{width:calc(9px*var(--u,3));height:calc(9px*var(--u,3));background:var(--j-shapeless-icon) 0 0/100% 100%}
+.jl.item{width:calc(16px*var(--u,3));height:calc(16px*var(--u,3));display:grid;place-items:center;cursor:pointer}
+.jl.item .ic{transform:scale(var(--u,3))}
+.jl.item:hover::after{content:"";position:absolute;inset:0;background:#ffffff80}
+.jl.item i{position:absolute;right:-3px;bottom:-4px;font:700 16px/1 "Segoe UI",system-ui,sans-serif;font-style:normal;color:#fff;text-shadow:2px 2px 0 #3f3f3f;pointer-events:none}
+.jl.item b.tg{position:absolute;left:-2px;top:-2px;width:18px;height:18px;background:var(--j-tag-badge) 0 0/100% 100%;image-rendering:pixelated}
+.jl.txt{font:600 13px/1 "Segoe UI",system-ui,sans-serif;color:#808080;white-space:nowrap}
+.jfoot{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px}.jfoot .note{flex:1;color:#555;font-size:11px;font-weight:400}
+.jfoot #jmode{color:#404040}
+.jtxt{background:var(--j-button-enabled) 0 0/100% 100%;image-rendering:pixelated;border:0;color:#fff;text-shadow:1px 1px 0 #3f3f3f;min-height:28px;padding:0 10px;border-radius:0}
+.jtxt:hover{background-image:var(--j-button-highlight)}
+#jtip{position:fixed;z-index:40;pointer-events:none;background:#100010f0;border:2px solid #25015b;outline:1px solid #100010;color:#fff;font:14px/1.35 "Segoe UI",system-ui,sans-serif;padding:5px 8px;max-width:340px}
+#jtip .mod{color:#5555ff;font-style:italic}#jtip .gr{color:#aaa}
+#cat{position:absolute;left:0;top:0;bottom:0;width:min(460px,100%);background:var(--pan);border-right:1px solid var(--line);display:flex;flex-direction:column;z-index:16;box-shadow:8px 0 24px #0006}
+#cat .gh{display:flex;gap:6px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line)}#cat .gh input{flex:1;min-width:80px}#cat .gh select{max-width:130px}
+#cabc{display:flex;flex-wrap:wrap;gap:2px;padding:6px 10px 0}#cabc button{min-height:22px;padding:0 5px;font-size:11px;background:none}
+#cl{flex:1;overflow:auto;padding:4px 10px 30px}
+#cl .lh{position:sticky;top:0;background:var(--pan);color:#9cc2ff;font-weight:700;padding:6px 2px 2px;border-bottom:1px solid var(--line)}
+#cl .ci{display:flex;align-items:center;gap:8px;width:100%;text-align:left;background:none;border:0;border-radius:3px;padding:3px 4px;min-height:26px;cursor:pointer}
+#cl .ci:hover{background:var(--pan2)}#cl .ci small{margin-left:auto;color:var(--mute);font-size:11px}
+#guide .gh{display:flex;gap:8px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line)}#guide .gh input{flex:1}
+#gl{flex:1;overflow:auto;padding:8px 10px 30px}
+.ge{border:1px solid var(--line);border-radius:4px;padding:8px 10px;margin-bottom:8px;background:#1f242d}
+.ge.hl{border-color:#3fc1a5;box-shadow:0 0 0 2px #3fc1a540}
+.ge h5{margin:0;display:flex;align-items:center;gap:8px;font-size:13px}.ge h5 .ic{transform:scale(1.4);margin:0 4px}
+.ge h5 small{margin-left:auto;color:var(--mute);font-weight:400}
+.ge p{margin:6px 0;color:#c4cad4;font-size:12.5px}
+.ge .ty2{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0}.ge .ty2 span{font-size:11px;border:1px solid var(--line);border-radius:10px;padding:1px 7px;color:var(--mute)}
+.ge .ex{display:flex;flex-wrap:wrap;gap:3px 8px;font-size:12px}.ge .ex button{background:none;border:0;padding:1px 2px;min-height:0;color:#9cc2ff;cursor:pointer}.ge .ex button:hover{text-decoration:underline}
+.ge .act{margin-top:6px;display:flex;gap:6px;flex-wrap:wrap}
+.wlink{background:none;border:0;color:#7fd8c4;padding:0;min-height:0;cursor:pointer;font-size:12px}.wlink:hover{text-decoration:underline}
+.how{border:1px solid #2f7d6c;background:#15211f;border-radius:4px;padding:8px 10px;margin:10px 0;font-size:12.5px;line-height:1.5;color:#d4dbe3}.how b{color:#fff;font-weight:600}
+#tip{position:absolute;pointer-events:none;background:#111419ee;border:1px solid var(--line);padding:4px 8px;border-radius:3px;font-size:12px;display:none;white-space:nowrap}
+</style>
+<div id="view">
+  <div id="ttabs" hidden></div>
+  <canvas id="cv" tabindex="0" aria-label="Recipe tree"></canvas>
+    <div id="legend"><span style="--c:#f0c14b">Used to make the selected block</span><span style="--c:#3fc1a5">Machine (on the line)</span><span style="--c:var(--raw)">Raw (nothing makes it)</span><span style="--c:var(--loop)">Loop, stopped</span><span style="--c:#ff5a8a">Players can't get it</span><span style="--c:var(--rep)">Repeat, folded</span><span style="--c:var(--fluid)">Fluid</span></div>
+  <div id="hot" title="Raw materials needed"></div>
+  <div id="tip"></div>
+  <div id="jei" hidden><div class="jwrap"><div id="jcat" class="jcats"></div><div class="jw">
+    <div class="jtabs" id="jtabs"></div>
+    <div class="jbar"><button class="jbtn" id="jcp" aria-label="Previous category"><i class="al"></i></button><span id="jcname"></span><button class="jbtn" id="jcn" aria-label="Next category"><i class="ar"></i></button></div>
+    <div class="jbar"><button class="jbtn" id="jp" aria-label="Previous recipe"><i class="al"></i></button><span id="jpage"></span><button class="jbtn" id="jn" aria-label="Next recipe"><i class="ar"></i></button></div>
+    <div class="jrec"><div id="jbody"></div><button id="jbm" class="jbmk" title="Bookmark this recipe's item (A)"></button></div>
+    <div class="jfoot"><span id="jmode"></span><span class="note">Left-click: recipes · Right-click: uses · A: bookmark · Esc</span><button class="jtxt" id="jtree">Show in tree</button><button class="jtxt" id="jx">Close</button></div>
+  </div></div><div id="jtip" hidden></div></div>
+  <div id="bmk" hidden><div class="gh"><b>Bookmarks</b><span class="note" style="flex:1">Saved in this browser</span><button id="bmx" aria-label="Close">✕</button></div><div id="bml"></div></div>
+  <div id="cat" hidden><div class="gh"><b>All craftable items</b><input id="cq" placeholder="Search…" aria-label="Search craftable items"><select id="cm" aria-label="Filter by mod"><option value="">All mods</option></select><button id="cx" aria-label="Close">✕</button></div><div id="cabc"></div><div id="cn" class="note" style="padding:4px 10px"></div><div id="cl"></div></div>
+  <div id="guide" hidden><div class="gh"><b>Machine guide</b><input id="gq" placeholder="Search machines…" aria-label="Search machines"><button id="gx" aria-label="Close">✕</button></div><div id="gl"></div></div>
+
+</div>
+
+<style>
+#side{grid-row:3;grid-column:3;display:flex;flex-direction:column;background:var(--pan);border-left:1px solid var(--line);overflow:hidden}
+#side h3{margin:0;padding:8px 12px 2px;font-size:13px;font-weight:600}
+#side .sub{padding:0 12px 6px;color:var(--mute);font-size:12px}
+#tabs{display:flex;gap:2px;padding:0 8px;border-bottom:1px solid var(--line)}
+#tabs button{border:0;background:none;padding:6px 8px;color:var(--mute);border-bottom:2px solid transparent;border-radius:0}
+#tabs button.on{color:var(--ink);border-bottom-color:var(--acc);background:none}
+#pane{flex:1;overflow:auto;padding:10px 12px 20px}
+#pane h4{margin:14px 0 6px;font-size:11px;color:var(--mute);font-weight:600;text-transform:none;letter-spacing:0}
+#pane h4:first-child{margin-top:0}
+.hd{display:flex;gap:10px;align-items:center;margin-bottom:8px}
+.hd .ic{transform:scale(2);margin:8px 12px 8px 8px}
+.hd b{font-size:15px;display:block}.hd code{color:var(--mute);font-size:11px;overflow-wrap:anywhere}
+.kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 10px;font-size:12px}
+.kv span:nth-child(odd){color:var(--mute)}
+.ln{display:flex;align-items:center;gap:8px;padding:4px 6px;border-radius:3px;cursor:pointer;width:100%;text-align:left;background:none;border:1px solid transparent;min-height:28px}
+.ln:hover{border-color:var(--line);background:var(--pan2)}
+.ln .n{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ln .q{font-variant-numeric:tabular-nums;color:#9cc2ff;font-weight:600}
+.ln.raw .n{color:var(--raw)}.ln .tg{font-size:10px;color:var(--mute);border:1px solid var(--line);padding:0 4px;border-radius:2px}
+.rc{border:1px solid var(--line);border-radius:3px;padding:6px 8px;margin-bottom:6px;cursor:pointer;background:#1f242d}
+.rc.on{border-color:var(--acc);background:#1d2a40}.rc.bad{opacity:.5}
+.rc .ty{font-weight:600;font-size:12px;display:flex;justify-content:space-between;gap:6px}
+.rc .ty small{color:var(--mute);font-weight:400}
+.rc .ins{display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:4px;font-size:12px;color:var(--mute)}
+.bar{margin:0 0 8px}.bar .r{display:flex;gap:8px;align-items:center}.bar .r .n{flex:1}.bar .r b{font-variant-numeric:tabular-nums}
+.bar i{display:block;height:4px;background:#1a1e25;margin-top:3px}.bar i u{display:block;height:100%;background:var(--raw)}
+.note{color:var(--mute);font-size:12px}
+.path{display:flex;flex-wrap:wrap;gap:4px;align-items:center;font-size:12px}
+.path button{padding:1px 6px;min-height:22px}
+</style>
+<aside id="side">
+  <h3>Info and editing</h3><div class="sub" id="hint">Click a block to inspect it.</div>
+  <div id="tabs" role="tablist"><button data-t="item" class="on">Item</button><button data-t="recipes">Recipes</button><button data-t="machines">Machines</button><button data-t="totals">Totals</button><button data-t="about">Data</button></div>
+  <div id="pane"></div>
+</aside>
+
+<style>
+#status{grid-column:1/-1;display:flex;align-items:center;gap:16px;padding:0 10px;background:#161a21;border-top:1px solid var(--line);font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden}
+#status b{color:var(--ink);font-weight:600}
+#status .sp{margin-left:auto;display:flex;align-items:center;gap:6px}
+#status input[type=range]{width:90px;min-height:0;padding:0}
+</style>
+<div id="status"><span><b>Click</b> a block to light up what makes it · <b>Right-click</b> open its tree in a new tab · <b>Drag</b> pan · <b>Wheel</b> zoom · <b>‹ ›</b> switch recipe · <b>Arrows</b> walk the tree · <b>R</b>/<b>U</b> JEI view · <b>A</b> bookmark · <b>B</b> bookmarks · <b>C</b> all items · <b>G</b> machine guide · <b>F</b> focus · <b>Home</b> fit</span><span class="sp"><span id="cnt"></span></span></div>
+</div>
+
+<script>
+{
+const $=i=>document.getElementById(i);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let D=null,byOut=[],tagsOf={},atlasW=0,atlasH=0;
+window.__bt={get D(){return D},howTo:n=>howTo(n),nm:i=>nm(i),ranked:i=>ranked(i),rc:ri=>rcost[ri],cost:i=>cost[i],stuck:()=>stuck,nodes:()=>nodes,V:()=>V,tabs:()=>TABS};
+const S={root:null,amt:1,pick:{},tagPick:{},layout:'td',mach:true,machOff:new Set(),machOpen:new Set(),machRec:false,rep:true,whole:true,rcost:false,depth:30,raw:new Set(),expand:new Set()};
+const RAW0=['fluid:minecraft:water','fluid:minecraft:lava','minecraft:water_bucket','minecraft:lava_bucket','minecraft:milk_bucket'];
+const isRawSet=id=>(S.raw.has(id)||RAW0.includes(D.ids[id])||D.rawSet.has(id))&&!S.expand.has(id);
+// on claude.ai the page saves through the host; in the desktop app (or any plain browser) it saves to local storage instead
+const hot=window.claude?.hot||(()=>{const K='blocktree.state';let t=0;
+  try{localStorage.getItem(K)}catch(e){return null}
+  return{data:(()=>{try{return JSON.parse(localStorage.getItem(K)||'null')||undefined}catch(e){}})(),
+    snapshot(fn){clearTimeout(t);t=setTimeout(()=>{try{localStorage.setItem(K,JSON.stringify(fn()))}catch(e){}},400)}};})();
+
+/* ---------- names ---------- */
+const isTag=i=>{const k=D.ids[i];return k[0]==='#'||k.startsWith('fluid#')||k.startsWith('alt:')};
+const isFluid=i=>D.ids[i].startsWith('fluid');
+const pretty=s=>s.replace(/[_/]/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
+function nm(i){
+  if(D.names[i])return D.names[i];
+  const k=D.ids[i];
+  if(k.startsWith('alt:')){const m=D.tags[i]||[];return m.length?nm(m[0])+' or '+(m.length-1)+' other'+(m.length>2?'s':''):'Any'}
+  if(isTag(i))return 'Any '+pretty(k.replace(/^fluid#|^#/,'').split(':')[1]||k);
+  return pretty(k.replace(/^fluid:/,'').split(':')[1]||k);
+}
+const modOf=i=>{const k=D.ids[i].replace(/^fluid[:#]|^#/,'');const ns=k.split(':')[0];return D.mods[ns]||ns};
+function icon(i,scale){
+  let n=D.icons[i];
+  if(n==null&&isTag(i)){const m=(D.tags[i]||[]).find(x=>D.icons[x]!=null);if(m!=null)n=D.icons[m]}
+  if(n==null)return `<span class="ic" style="background:${hashCol(i)};border-radius:2px"></span>`;
+  const c=D.cols,x=(n%c)*16,y=Math.floor(n/c)*16;
+  return `<span class="ic" style="background-position:-${x}px -${y}px;background-size:${atlasW}px ${atlasH}px"></span>`;
+}
+function hashCol(i){let h=0;for(const ch of D.ids[i])h=(h*31+ch.charCodeAt(0))|0;return `hsl(${(h>>>0)%360} 45% 45%)`}
+const fmt=n=>n>=1e6?(n/1e6).toFixed(2).replace(/\.?0+$/,'')+'M':n>=1000?Math.round(n).toLocaleString():n>=10?+n.toFixed(1)+'':+n.toFixed(2)+'';
+const qty=(i,n)=>isFluid(i)?fmt(n)+' mB':fmt(n)+'×';
+const FANNAME={'create:splashing':'Washing (fan + water)','create:haunting':'Haunting (fan + soul fire)','dndesires:freezing':'Freezing (fan + powder snow)','create_dragons_plus:freezing':'Freezing (fan + powder snow)','dndesires:sanding':'Sanding (fan + sand)','create_dragons_plus:sanding':'Sanding (fan + sand)','dndesires:seething':'Seething (fan + Blaze Burner)','dndesires:dragon_breathing':'Dragon breathing (fan + dragon head)','create_dragons_plus:ending':"Ending (fan + dragon's breath)"};
+const typeName=t=>{if(FANNAME[t])return FANNAME[t]+' · Create';const [ns,p]=t.split(':');return pretty((p||ns).replace(/_recipe$/,'').replace(/^crafting /,''))+(ns==='minecraft'?'':' · '+(D.mods[ns]||ns))};
+
+/* ---------- recipe choice ---------- */
+function rank(t){
+  if(/recycl|uncraft/.test(t))return 40;
+  if(t.startsWith('kubejs'))return 1;
+  const T={'minecraft:crafting_shaped':0,'minecraft:crafting_shapeless':0,'create:mechanical_crafting':2,'minecraft:smelting':4,'minecraft:blasting':5,'create:sequenced_assembly':5,'create:mixing':6,'create:pressing':6,'create:filling':6,'create:compacting':6,'minecraft:smoking':6,'create:deploying':7,'create:item_application':7,'minecraft:smithing_transform':3,'minecraft:campfire_cooking':9,'create:crushing':12,'create:milling':12,'create:splashing':12,'minecraft:stonecutting':25};
+  if(t in T)return T[t];
+  if(t.startsWith('tfmg'))return 10;if(t.startsWith('immersiveengineering'))return 14;return 15;
+}
+let cost=null,rcost=null;const memo=new Map();
+const MACH={'minecraft:crafting_shaped':['minecraft:crafting_table'],'minecraft:crafting_shapeless':['minecraft:crafting_table'],'minecraft:smelting':['minecraft:furnace'],'minecraft:blasting':['minecraft:blast_furnace'],'minecraft:smoking':['minecraft:smoker'],'minecraft:campfire_cooking':['minecraft:campfire'],'minecraft:stonecutting':['minecraft:stonecutter'],'minecraft:smithing_transform':['minecraft:smithing_table'],
+'create:pressing':['create:mechanical_press','create:depot'],'create:mixing':['create:mechanical_mixer','create:basin'],'create:compacting':['create:mechanical_press','create:basin'],'create:crushing':['create:crushing_wheel'],'create:milling':['create:millstone'],'create:filling':['create:spout','create:depot'],'create:emptying':['create:item_drain'],'create:deploying':['create:deployer','create:depot'],'create:mechanical_crafting':['create:mechanical_crafter'],'create:cutting':['create:mechanical_saw'],'create:splashing':['create:encased_fan'],'create:haunting':['create:encased_fan'],'create:sandpaper_polishing':['create:sand_paper'],'create:sequenced_assembly':['create:deployer','create:mechanical_press','create:spout','create:depot'],'create:item_application':[],
+'farmersdelight:cutting':['farmersdelight:cutting_board'],'farmersdelight:cooking':['farmersdelight:cooking_pot'],'createbigcannons:melting':['createbigcannons:basin_foundry_lid','create:basin'],
+'tfmg:vat_machine_recipe':['tfmg:steel_chemical_vat'],'tfmg:vat':['tfmg:steel_chemical_vat'],'tfmg:industrial_blasting':['tfmg:blast_furnace_output'],'tfmg:casting':['tfmg:casting_basin'],'tfmg:distillation':['~Distillation tower (TFMG)'],'tfmg:coking':['~Coke oven (TFMG)'],'tfmg:winding':['~Winding machine (TFMG)'],
+'immersiveengineering:crusher':['~Crusher multiblock (IE)'],'immersiveengineering:sawmill':['~Sawmill multiblock (IE)'],'immersiveengineering:blueprint':['immersiveengineering:workbench'],'immersiveengineering:cloche':['immersiveengineering:cloche'],'immersiveengineering:bottling_machine':['~Bottling machine multiblock (IE)'],'immersiveengineering:metal_press':['~Metal press multiblock (IE)'],'immersiveengineering:mixer':['~Mixer multiblock (IE)'],'immersiveengineering:refinery':['~Refinery multiblock (IE)'],'immersiveengineering:arc_furnace':['~Arc furnace multiblock (IE)'],'immersiveengineering:fermenter':['~Fermenter multiblock (IE)'],'immersiveengineering:coke_oven':['~Coke oven multiblock (IE)'],'immersiveengineering:shaped_fluid':['minecraft:crafting_table'],'immersiveengineering:shapeless_fluid':['minecraft:crafting_table'],'immersiveengineering:turn_and_copy':['minecraft:crafting_table'],'immersiveengineering:revolver_assembly':['minecraft:crafting_table'],
+'northstar:freezing':['~Freezer (Northstar)'],'northstar:electrolysis':['northstar:electrolysis_machine'],'alloyed:forging':['alloyed:forge'],'alloyed:forging_shaped':['alloyed:forge'],'herbalbrews:kettle_brewing':['herbalbrews:tea_kettle'],
+'farm_and_charm:pot_cooking':['~Cooking pot (Farm & Charm)'],'farm_and_charm:stove':['farm_and_charm:stove'],'farm_and_charm:roaster':['farm_and_charm:roaster'],'farm_and_charm:drying':['~Drying rack (Farm & Charm)'],'farm_and_charm:mincer':['farm_and_charm:mincer'],'farm_and_charm:cutting_board':['farm_and_charm:cutting_board'],'vinery:wine_fermentation':['vinery:fermentation_barrel'],'chipped:workbench':['~Chipped workbench'],'create:sandpaper_polishing':[],'hbm:crafting_shaped':['minecraft:crafting_table'],'hbm:crafting_shapeless':['minecraft:crafting_table'],'tacz:gun_smith_table_crafting':['tacz:gun_smith_table'],'brewery:brewing':['~Brewstation (Brewery)']};
+const machOf=[];
+const FAN={};
+function machsOf(r){const f=FAN[r[0]];if(f)return f;if(r[3]&&r[3].length){const o=[];for(let k=0;k<r[3].length;k+=2)o.push([r[3][k],r[3][k+1]]);return o}return machOf[r[0]].map(m=>[m,1])}
+function initMach(){
+  const ix=new Map(D.ids.map((k,i)=>[k,i]));
+  const ph=label=>{const k='machine:'+label;if(!ix.has(k)){ix.set(k,D.ids.length);D.ids.push(k);D.names[D.ids.length-1]=label}return ix.get(k)};
+  D.types.forEach((t,ti)=>{
+    let m=MACH[t];
+    if(!m){if(t.startsWith('kubejs')||/crafting_(shaped|shapeless)$/.test(t)){m=['minecraft:crafting_table']}else{const[ns,pth]=t.includes(':')?t.split(':'):['minecraft',t];const c=[ns+':'+pth.replace(/_recipe$/,''),ns+':'+pth.replace(/ing$/,'er'),ns+':'+pth.replace(/ing$/,'')].find(k=>ix.has(k));m=c?[c]:['~'+typeName(t)+' station']}}
+    machOf[ti]=m.map(k=>k[0]==='~'?ph(k.slice(1)):ix.get(k)).filter(x=>x!=null);
+  });
+  // Create fan processing: an Encased Fan blowing through a catalyst (what the server's KubeJS leaves in each catalyst list)
+  const id=k=>ix.get(k);
+  const phI=(label,iconOf)=>{const i=ph(label);const ic=D.icons[id(iconOf)];if(ic!=null)D.icons[i]=ic;return i};
+  const alt=(key,members)=>{const ms=members.filter(x=>x!=null);if(ms.length<2)return ms[0];const k='alt:fan/'+key;let i=ix.get(k);if(i==null){i=D.ids.length;D.ids.push(k);ix.set(k,i);D.tags[i]=ms;D.names[i]=ms.map(m=>D.names[m]||m).join(' or ')}return i};
+  const fan=id('create:encased_fan');
+  const water=phI('Water in front of the fan','minecraft:water_bucket'),soulfire=phI('Soul fire in front of the fan','minecraft:soul_lantern'),snow=phI('Powder snow in front of the fan','minecraft:powder_snow_bucket'),sand=phI('Sand in front of the fan','minecraft:sand');
+  const C={
+    'create:splashing':alt('splashing',[water,id('create_connected:fan_splashing_catalyst'),id('dndesires:splashing_sail')]),
+    'create:haunting':alt('haunting',[soulfire,id('minecraft:soul_campfire'),id('create:blaze_burner'),id('create_connected:fan_haunting_catalyst'),id('dndesires:haunting_sail')]),
+    'dndesires:freezing':alt('freezing',[snow,id('create_connected:fan_freezing_catalyst'),id('dndesires:freezing_sail')]),
+    'create_dragons_plus:freezing':alt('freezing2',[snow,id('create_connected:fan_freezing_catalyst')]),
+    'dndesires:sanding':alt('sanding',[sand,id('create_connected:fan_sanding_catalyst'),id('dndesires:sanding_sail')]),
+    'create_dragons_plus:sanding':alt('sanding2',[sand,id('create_connected:fan_sanding_catalyst')]),
+    'dndesires:seething':alt('seething',[id('create:blaze_burner'),id('create_connected:fan_seething_catalyst'),id('dndesires:seething_sail')]),
+    'dndesires:dragon_breathing':alt('dragon',[id('dndesires:dragon_breathing_sail'),id('minecraft:dragon_head'),id('minecraft:dragon_egg')]),
+    'create_dragons_plus:ending':alt('ending',[id('create_connected:fan_ending_catalyst_dragon_head'),id('create_connected:fan_ending_catalyst_dragons_breath')]),
+    'createnuclear:enriched':id('create_connected:fan_enriched_catalyst')};
+  D.types.forEach((t,ti)=>{
+    if(C[t]!=null&&fan!=null)FAN[ti]=[[fan,1],[C[t],1]];
+    if(t==='minecraft:smoking'){const be=[id('create_enchantment_industry:blaze_enchanter'),id('create_enchantment_industry:blaze_forger')].filter(x=>x!=null);if(fan!=null&&be.length){const bulk=ph('Encased Fan + Blaze Enchanter/Forger (bulk smoking)');const ic=D.icons[fan];if(ic!=null)D.icons[bulk]=ic;FAN[ti]=[[alt('smoking',[id('minecraft:smoker'),bulk]),1]]}}
+  });
+}
+const isMachPh=i=>D.ids[i].startsWith('machine:');
+const GEAR=/(sword|_axe|pickaxe|shovel|_hoe|helmet|chestplate|leggings|boots|_armor|spear|knife|_bow|crossbow|trident|shield|horse_armor|nautilus)$/;
+const tagW=x=>{const k=D.ids[x];return cost[x]+(byOut[x]&&!isRawSet(x)||k.startsWith('minecraft:')?0:12)+(k.includes('flowing_')?10:0)};
+function tagCost(t){const m=D.tags[t]||[];if(!m.length)return 4;let b=Infinity;for(const x of m){const w=tagW(x);if(w<b)b=w}return b}
+const cOf=i=>isTag(i)?tagCost(i):cost[i];
+function computeCosts(){
+  memo.clear();const n=D.ids.length;cost=new Float64Array(n).fill(Infinity);rcost=new Float64Array(D.recipes.length).fill(Infinity);
+  // simplest-route scoring: raw materials are (nearly) free, unobtainable is impossible, unknown sources are costly
+  // how easy a raw item is to get: mined/farmed/mob drops are cheap, chest-loot only is costly, no known source is worst.
+  // This is what stops routes like "Steel Ingot <- another mod's Steel Ingot that nothing makes".
+  const base=i=>{const k=D.ids[i];if(D.unobSet.has(i))return Infinity;
+    if(RAW0.includes(k)||k.startsWith('fluid:minecraft:'))return 0;
+    if(GEAR.test(k)||k.includes('infested_'))return 3;
+    const h=D.hv[i]||[];
+    const nat=h.some(r=>r[0]==='gen'||r[0]==='crop'||r[0]==='mob'||r[0]==='brush'||(r[0]==='block'&&(r[4]||D.ids[D.idIx.get(r[1])]===k||String(r[1]).split(':').pop()===k.split(':').pop())));
+    if(k.startsWith('minecraft:'))return nat||!h.length&&!D.src[i]?0:1;
+    if(k.startsWith('fluid:'))return 0.5;
+    if(nat)return 0.2;
+    if(h.length)return h.some(r=>r[0]==='block'||r[0]==='gameplay')?2:4;
+    return D.src[i]?3:6};
+  for(let i=0;i<n;i++)if(!isTag(i)&&(!byOut[i]||isRawSet(i)))cost[i]=base(i);
+  const rk=D.recipes.map(r=>{let x=rank(D.types[r[0]]);x=x*(1/3);if(/smelting|blasting/.test(D.types[r[0]])&&GEAR.test(D.ids[r[2][0]]))x=40;if(r[2].length===2&&D.ids[r[1][0]].startsWith('minecraft:')&&!D.ids[r[2][0]].startsWith('minecraft:')&&!isTag(r[2][0]))x=40;
+    // unpacking: 1 block -> 9 ingots when the block itself is made from those ingots goes in a circle, so it is never the easy way
+    const CRAFT=t=>/crafting_shaped|crafting_shapeless/.test(D.types[t]);
+    if(r[2].length===2&&CRAFT(r[0])&&(r[1][1]||1)>1){const x0=r[2][0],o=r[1][0],ms=isTag(x0)?(D.tags[x0]||[]).slice(0,40):[x0];
+      if(ms.some(m=>(byOut[m]||[]).some(rj=>{const R2=D.recipes[rj];if(!CRAFT(R2[0]))return false;const q=R2[2];for(let k=0;k<q.length;k+=2){const y=q[k];if((y===o||(isTag(y)&&tagsOf[o]&&tagsOf[o].has(y)))&&q[k+1]>1)return true}return false})))x+=27}
+    // swapping one mod's copy of an item for another's (same name, 1 in 1 out) is not a real way to make it
+    if(r[2].length===2&&!isTag(r[2][0])&&nm(r[2][0])===nm(r[1][0]))x+=20;
+    return 1+x*0.15});
+  for(let round=0;round<4;round++){
+  for(let pass=0;pass<60;pass++){
+    let ch=false;
+    for(let ri=0;ri<D.recipes.length;ri++){
+      const r=D.recipes[ri],o=r[1][0];
+      let c=rk[ri];for(let k=0;k<r[2].length;k+=2){const y=r[2][k];if(y===o||(isTag(y)&&tagsOf[o]&&tagsOf[o].has(y))){c=Infinity;break}c+=r[2][k+1]<0?cOf(y)*0.3:cOf(y);if(c===Infinity)break}
+      rcost[ri]=c;
+      for(let q=0;q<r[1].length;q+=2){const oo=r[1][q];if(!byOut[oo]||isRawSet(oo))continue;const cc=q?c+0.5:c;if(cc<cost[oo]-1e-9){cost[oo]=cc;ch=true}}
+    }
+    if(!ch)break;
+  }
+  let fixed=0;for(let i=0;i<n;i++)if(!isTag(i)&&cost[i]===Infinity){cost[i]=base(i)+2;stuck.add(i);fixed++}
+  if(!fixed)break;
+  }
+}
+const stuck=new Set();
+// a tab opened from a block keeps that block's exact branch: the recipes it used and the items above it (which it can't loop back into)
+let TABANC=new Set(),TABPICK=new Map();
+function setPick(id,ri){S.pick[id]=ri;TABPICK.delete(id);const t=TABS[TI];if(t&&t.pick)delete t.pick[id]}
+function ranked(id){
+  if(memo.has(id))return memo.get(id);
+  const df=D.def[id];
+  const sc=(byOut[id]||[]).slice().sort((a,b)=>(rcost[a]-rcost[b])||(b===df)-(a===df)||rank(D.types[D.recipes[a][0]])-rank(D.types[D.recipes[b][0]]));
+  memo.set(id,sc);return sc;
+}
+function usesAnc(ri,anc,id){const r=D.recipes[ri][2];for(let k=0;k<r.length;k+=2){const t=r[k];if(isTag(t)&&tagsOf[id]&&tagsOf[id].has(t))return true;const y=resolve(t);if(y===id||anc.has(y))return true}return false}
+function choose(id,anc){
+  const rs=ranked(id);if(!rs.length||isRawSet(id))return{none:true};
+  const tp=TABPICK.get(id);if(tp!=null&&(byOut[id]||[]).includes(tp)&&!usesAnc(tp,anc,id))return{ri:tp};
+  const p=S.pick[id];
+  if(p!=null&&rs.includes(p)&&!usesAnc(p,anc,id))return{ri:p};
+
+  if(stuck.has(id)&&S.pick[id]==null)return{none:true,variant:true};
+  for(const ri of rs)if(rcost[ri]<Infinity&&!usesAnc(ri,anc,id))return{ri};
+  return{loop:true};
+}
+function resolve(i){
+  if(!isTag(i))return i;
+  const m=D.tags[i]||[];if(!m.length)return i;
+  if(S.tagPick[i]!=null&&m.includes(S.tagPick[i]))return S.tagPick[i];
+  if(D.ids[i].startsWith('alt:fan/'))return m[0];
+  // default member = the easiest one to get (plain Cobblestone beats Mossy Cobblestone); ties go to vanilla, then oak, then the shortest id
+  // the group's plain member (#c:stones -> Stone, #c:cobblestones -> Cobblestone) gets a head start
+  const seg=D.ids[i].split(/[:\/]/).pop(),plain=[seg,seg.replace(/es$/,''),seg.replace(/s$/,'')];
+  let best=m[0],bs=Infinity;
+  for(const x of m){const k=D.ids[x],path=k.split(':').pop();const c=cost?cost[x]:0;
+    const sc=(Number.isFinite(c)?c:50)+(k.startsWith('minecraft:')?0:2)+(/:oak_/.test(k)?-0.3:0)+(plain.includes(path)?-2:0)+path.length*0.01;if(sc<bs){bs=sc;best=x}}
+  return best;
+}
+function outCount(r,id){for(let k=0;k<r[1].length;k+=2)if(r[1][k]===id)return r[1][k+1]||1;return r[1][1]||1}
+
+/* ---------- grow ---------- */
+const CAP=2500;let nodes=[],raws={},steps=0;
+function grow(){
+  nodes=[];const seen=new Set();
+  const rec=(src,need,anc,depth,parent)=>{
+    const id=resolve(src);
+    const n={id,src,need,depth,parent,kids:[],i:nodes.length};nodes.push(n);
+    if(src!==id)n.tag=src;if(D.unobSet.has(id))n.unob=true;
+    if(anc.has(id)){n.kind='loop';return n}
+    const c=choose(id,anc);
+    if(c.none){n.kind='raw';if(c.variant)n.variant=true;return n}
+    if(c.loop){n.kind='loop';return n}
+    n.ri=c.ri;const r=D.recipes[c.ri];const oc=outCount(r,id);
+    n.crafts=S.whole?Math.ceil(need/oc-1e-9):need/oc;
+    if(S.rep&&seen.has(id)){n.kind='rep';return n}
+    seen.add(id);
+    if(depth>=S.depth||nodes.length>CAP){n.kind='cut';return n}
+    const a=new Set(anc);a.add(id);
+    for(let k=0;k<r[2].length;k+=2){const c2=r[2][k+1];if(c2<0){if(S.mach){const tr=resolve(r[2][k]);pending.push([r[2][k],tr,-c2,a,depth+1,n,true])}continue}n.kids.push(rec(r[2][k],c2*n.crafts,a,depth+1,n))}
+    if(S.mach)for(const[m,c] of machsOf(r)){if(S.machOff.has(m))continue;const mr=resolve(m);if(mr===id||a.has(mr))continue;pending.push([m,mr,c,a,depth+1,n])}
+    return n;
+  };
+  const machSeen=new Set(),pending=[];
+  rec(S.root,S.amt,new Set(TABANC),0,null);
+  // machines: leaf by default; open ones branch off with their own recipe tree (not counted in totals)
+  while(pending.length){
+    const[m,mr,c,a,d,par,tool]=pending.shift();let k;
+    if(false){machSeen.add(mr);k=rec(m,c,a,d,par);const st=[k];while(st.length){const x=st.pop();x.inMach=true;for(const y of x.kids)st.push(y)}}
+    else{(par.machs=par.machs||[]).push({id:mr,src:m,need:c,depth:d,parent:par,kids:[],mach:true,virtual:true,tool:!!tool,tag:mr!==m?m:undefined});continue}
+    k.mach=true;par.kids.push(k);
+  }
+  // full totals, independent of folding / depth
+  raws={};steps=0;let visits=0;const stepTypes={};
+  const tot=(src,need,anc)=>{
+    if(++visits>400000)return;
+    const id=resolve(src);
+    if(anc.has(id))return;
+    const c=choose(id,anc);
+    if(c.none){raws[id]=(raws[id]||0)+need;return}
+    if(c.loop)return;
+    const r=D.recipes[c.ri],oc=outCount(r,id),cr=S.whole?Math.ceil(need/oc-1e-9):need/oc;
+    for(const[m] of machsOf(r))allM.add(m);
+    steps++;stepTypes[r[0]]=(stepTypes[r[0]]||0)+cr;if(S.mach)for(const[m,c] of machsOf(r))if(!S.machOff.has(m)&&resolve(m)!==id)machs.set(m,Math.max(machs.get(m)||0,c));
+    anc.add(id);
+    for(let k=0;k<r[2].length;k+=2){const q=r[2][k+1];if(q<0){if(S.mach)machs.set(r[2][k],Math.max(machs.get(r[2][k])||0,-q));continue}tot(r[2][k],q*cr,anc)}
+    anc.delete(id);
+  };
+  const machs=new Map(),allM=new Set();
+  tot(S.root,S.amt,new Set(TABANC));
+  const prodRaw=raws,prodSteps=steps,prodTypes={...stepTypes};raws={};
+  const done=new Set();let guard=0;
+  for(const m of machs.keys())done.add(m);
+  grow.machN=new Map(machs);grow.allM=[...allM];
+  grow.machRaw=raws;raws=prodRaw;grow.machs=[...done];steps=prodSteps;
+  grow.stepTypes=prodTypes;grow.truncated=visits>400000;
+}
+
+/* ---------- 2D view ---------- */
+const cv=$('cv'),ctx=cv.getContext('2d');
+const V={x:0,y:0,k:1};let sel=null,need=false,ATL=null;
+const COL={unob:'#ff5a8a',mach:'#3fc1a5',raw:'#e0b43c',loop:'#e0455a',rep:'#b05fd6',cut:'#8a93a3',fluid:'#4fb3e8'};
+function layout(){
+  let leaf=0;
+  const W=n=>{if(!n.kids.length){n.x=leaf++;return n.x}const xs=n.kids.map(W);n.x=(xs[0]+xs[xs.length-1])/2;return n.x};
+  W(nodes[0]);
+  for(const n of nodes){if(S.layout==='lr'){n.px=n.depth*220;n.py=n.x*92}else{n.px=n.x*130;n.py=n.depth*130}}
+  let a=Infinity,b=Infinity,c=-Infinity,d=-Infinity;for(const n of nodes){a=Math.min(a,n.px);b=Math.min(b,n.py);c=Math.max(c,n.px);d=Math.max(d,n.py)}
+  layout.bb=[a-80,b-60,c+80,d+70];
+}
+function build(){layout();draw()}
+function size(){const r=cv.getBoundingClientRect(),p=Math.min(devicePixelRatio,2);if(cv.width!==Math.round(r.width*p)||cv.height!==Math.round(r.height*p)){cv.width=Math.round(r.width*p);cv.height=Math.round(r.height*p)}return[r.width,r.height,p]}
+const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;let anim=null;
+function goTo(x,y,k,instant){if(instant||RM){V.x=x;V.y=y;V.k=k;draw();return}const s0={...V},t0=performance.now(),D_=260;cancelAnimationFrame(anim);
+  const step=t=>{const u=Math.min(1,(t-t0)/D_),e=1-Math.pow(1-u,3);V.x=s0.x+(x-s0.x)*e;V.y=s0.y+(y-s0.y)*e;V.k=s0.k+(k-s0.k)*e;paint();if(u<1)anim=requestAnimationFrame(step)};anim=requestAnimationFrame(step)}
+function fitTarget(){const[w,h]=size();const[a,b,c,d]=layout.bb||[0,0,1,1];let k=Math.min(2,Math.max(0.05,Math.min(w/(c-a),h/(d-b))));let x=w/2-(a+c)/2*k,y=h/2-(b+d)/2*k;if(k<0.5&&nodes.length>1)y=40-b*k;return[x,y,k]}
+function fit(instant){const[x,y,k]=fitTarget();goTo(x,y,k,instant)}
+function startView(){const[x,y,k]=fitTarget();const[w]=size();if(k>=0.75||!nodes.length){goTo(x,y,k,true);return}const r=nodes[0],K=0.75;goTo(w/2-r.px*K,70-r.py*K+20,K,true)}
+function focus(n){if(!n)return;const[w,h]=size();const k=Math.max(V.k,1);goTo(w/2-n.px*k,h/2-n.py*k,k)}
+function draw(){if(!need){need=true;requestAnimationFrame(paint)}}
+const pills=[];
+function recInfo(n){if(n.ri==null||n.kind==='rep')return null;const rs=ranked(n.id);return rs.length>1?[rs.indexOf(n.ri),rs.length]:null}
+function cyc(n){if(!n.tag||n===sel&&S.lockSel)return n.id;const m=D.tags[n.tag]||[];if(m.length<2)return n.id;return m[Math.floor(performance.now()/1100)%m.length]}
+setInterval(()=>{if(nodes.some(n=>n.tag&&(D.tags[n.tag]||[]).length>1||n.machs&&(n.machs.length>1||n.machs.some(m=>m.tag))))draw()},1100);
+function wrapName(t,room,maxL){ // greedy word wrap with the current ctx font; long words are cut
+  const out=[];let cur='';
+  for(const w of t.split(/\s+/)){
+    const tryL=cur?cur+' '+w:w;
+    if(ctx.measureText(tryL).width<=room){cur=tryL;continue}
+    if(cur)out.push(cur);cur=w;
+    while(ctx.measureText(cur).width>room&&cur.length>3){let k=cur.length-1;while(k>2&&ctx.measureText(cur.slice(0,k)+'-').width>room)k--;out.push(cur.slice(0,k)+'-');cur=cur.slice(k)}
+  }
+  if(cur)out.push(cur);
+  if(out.length>maxL){const keep=out.slice(0,maxL);let l=keep[maxL-1];while(l.length>1&&ctx.measureText(l+'…').width>room)l=l.slice(0,-1);keep[maxL-1]=l.trimEnd()+'…';return keep}
+  return out;
+}
+function rr(x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath()}
+const half=n=>(n.depth===0?56:n.cat?32:42)/2;
+// one connector per parent: kids joined side-to-side through their middles, one line up into the parent
+function group(p,list){
+  const lr=S.layout==='lr',ks=p.kids;if(!ks.length)return;
+  const along=n=>lr?n.py:n.px, mid=lr?ks[0].px:ks[0].py, pv=along(p);
+  const pts=list.map(k=>[along(k),half(k)]).sort((x,y)=>x[0]-y[0]);
+  const hitKid=ks.find(k=>Math.abs(along(k)-pv)<half(k)+2);
+  // bus pieces between neighbouring kids (and out to the parent's line)
+  const seq=pts.slice();if(!hitKid)seq.push([pv,0]);seq.sort((x,y)=>x[0]-y[0]);
+  const lo=Math.min(...pts.map(x=>x[0]),hitKid?Infinity:pv),hi=Math.max(...pts.map(x=>x[0]),hitKid?-Infinity:pv);
+  for(let i=0;i+1<seq.length;i++){const a=seq[i],b=seq[i+1];if(a[0]<lo||b[0]>hi)continue;const x0=a[0]+a[1],x1=b[0]-b[1];if(x1<=x0)continue;
+    if(lr){ctx.moveTo(mid,x0);ctx.lineTo(mid,x1)}else{ctx.moveTo(x0,mid);ctx.lineTo(x1,mid)}}
+  // trunk
+  const from=(p.depth?22:30);
+  if(lr){const end=hitKid?hitKid.px-half(hitKid):mid;ctx.moveTo(p.px+from,p.py);ctx.lineTo(end,p.py)}
+  else{const end=hitKid?hitKid.py-half(hitKid)-(recInfo(hitKid)?17:0):mid;ctx.moveTo(p.px,p.py+from);ctx.lineTo(p.px,end)}
+}
+function edge(p,n){group(p,[n])}
+function oldEdge(p,n){
+  if(S.layout==='lr'){const mx=(p.px+n.px)/2;ctx.moveTo(p.px+26,p.py);ctx.lineTo(mx,p.py);ctx.lineTo(mx,n.py);ctx.lineTo(n.px-22,n.py)}
+  else{const my=(p.py+n.py)/2;ctx.moveTo(p.px,p.py+(p.depth?22:30));ctx.lineTo(p.px,my);ctx.lineTo(n.px,my);ctx.lineTo(n.px,n.py-22)}
+}
+function paint(){
+  need=false;ctx.globalAlpha=1;const[w,h,p]=size();
+  ctx.setTransform(p,0,0,p,0,0);ctx.fillStyle='#1b1f27';ctx.fillRect(0,0,w,h);
+  // dot grid
+  const g=40*V.k;if(g>12){ctx.fillStyle='#262c36';for(let x=V.x%g;x<w;x+=g)for(let y=V.y%g;y<h;y+=g)ctx.fillRect(x,y,1.5,1.5)}
+  if(!nodes.length)return;
+  ctx.setTransform(p*V.k,0,0,p*V.k,p*V.x,p*V.y);
+  const x0=-V.x/V.k-120,y0=-V.y/V.k-120,x1=(w-V.x)/V.k+120,y1=(h-V.y)/V.k+120;
+  const vis=n=>n.px>x0&&n.px<x1&&n.py>y0&&n.py<y1;
+  ctx.lineWidth=2/Math.max(V.k,0.5);ctx.strokeStyle=subSet?'#2c323c':'#454d5c';ctx.beginPath();
+  const near=p=>vis(p)||p.kids.some(vis);
+  for(const p of nodes)if(p.kids.length&&near(p)&&!p.inMach)group(p,p.kids);
+  ctx.stroke();ctx.strokeStyle='#2f9c84';ctx.setLineDash([6,5]);ctx.beginPath();
+  for(const p of nodes)if(p.kids.length&&near(p)&&p.inMach)group(p,p.kids);
+  ctx.stroke();ctx.setLineDash([]);
+
+  if(subSet){ctx.strokeStyle='#f0c14b';ctx.lineWidth=2.5/Math.max(V.k,0.5);ctx.beginPath();for(const p of subSet)if(p.kids.length&&near(p))group(p,p.kids);ctx.stroke()}
+  ctx.imageSmoothingEnabled=false;
+  const lbl=$('tLbl').classList.contains('on');
+  ctx.textAlign='center';ctx.textBaseline='top';pills.length=0;
+  for(const n of nodes){
+    if(!vis(n))continue;
+    const s=n.depth===0?56:n.cat?32:42,x=n.px-s/2,y=n.py-s/2;
+    ctx.globalAlpha=subSet&&!subSet.has(n)&&!pathSet.has(n)?0.22:1;
+    const k=n.kind||(n.mach?'mach':isFluid(n.id)?'fluid':null);
+    rr(x,y,s,s,4);ctx.fillStyle=n===sel?'#2d3d58':'#262b35';ctx.fill();
+    ctx.lineWidth=n===sel?3:k?2:1;ctx.strokeStyle=n===sel?'#ffffff':k?COL[k]:'#3a4150';ctx.stroke();
+    if(n.unob){ctx.setLineDash([4,3]);ctx.lineWidth=2;ctx.strokeStyle=COL.unob;rr(x-3,y-3,s+6,s+6,5);ctx.stroke();ctx.setLineDash([])}
+    if(n.mach&&n.kind){ctx.lineWidth=2;ctx.strokeStyle=COL.mach;rr(x-4,y-4,s+8,s+8,6);ctx.stroke()}
+    const show=cyc(n);let ic=D.icons[show];
+    const is=s*0.7;
+    if(ic!=null&&ATL)ctx.drawImage(ATL,(ic%D.cols)*16,Math.floor(ic/D.cols)*16,16,16,n.px-is/2,n.py-is/2,is,is);
+    else{ctx.fillStyle=hashCol(show);ctx.fillRect(n.px-is/2,n.py-is/2,is,is)}
+    if(n.tag&&(D.tags[n.tag]||[]).length>1){ctx.fillStyle='#9cc2ff';ctx.beginPath();ctx.arc(x+s-5,y+5,3.5,0,7);ctx.fill()}
+    if(lbl||n.depth===0||n===sel){
+      // labels are sized with the tree (like the blocks), so zooming never makes them collide
+      const big=n.depth===0, z=1, f1=big?14:12, f2=11;
+      ctx.font=`${big?'600 ':''}${f1}px "Segoe UI",system-ui,sans-serif`;
+      // full name, wrapped onto lines that fit the gap between blocks (no clicking needed to read it)
+      const room=big?260:(S.layout==='lr'?212:122);
+      const L=wrapName(nm(show),room,big||n===sel?6:S.layout==='lr'?2:3);
+      const ty=n.py+s/2+3/z+1,lh=f1*1.15;
+      const q=n.mach?(n.need>1?fmt(n.need)+'× ':'')+'machine'+(byOut[n.id]&&!isMachPh(n.id)&&!n.kids.length?' · +':''):qty(n.id,n.need);
+      const w1=Math.max(...L.map(x=>ctx.measureText(x).width));ctx.font=`600 ${f2}px "Segoe UI",system-ui,sans-serif`;const w2=ctx.measureText(q).width;
+      const tw=Math.max(w1,w2)+8/z,th=lh*L.length+f2+6/z;
+      ctx.fillStyle='#12151bdd';rr(n.px-tw/2,ty-1/z,tw,th,3/z);ctx.fill();
+      ctx.font=`${big?'600 ':''}${f1}px "Segoe UI",system-ui,sans-serif`;ctx.fillStyle='#e6e9ee';L.forEach((x,i)=>ctx.fillText(x,n.px,ty+1/z+i*lh));
+      ctx.font=`600 ${f2}px "Segoe UI",system-ui,sans-serif`;ctx.fillStyle='#9cc2ff';ctx.fillText(q,n.px,ty+lh*L.length+2/z);
+    }
+    if(subSet&&subSet.has(n)&&n!==sel){ctx.lineWidth=2;ctx.strokeStyle='#f0c14b';rr(x-2,y-2,s+4,s+4,5);ctx.stroke()}
+    const ri=recInfo(n);
+    if(ri&&V.k>0.3){
+      const py=n.py-s/2-17,w=56;
+      rr(n.px-w/2,py,w,15,7);ctx.fillStyle='#2a3a55';ctx.fill();ctx.strokeStyle='#3d7bd9';ctx.lineWidth=1;ctx.stroke();
+      ctx.font='600 10px "Segoe UI",system-ui,sans-serif';ctx.fillStyle='#dfe8ff';ctx.fillText(`‹  ${ri[0]+1}/${ri[1]}  ›`,n.px,py+2);
+      pills.push([n,n.px-w/2,py,n.px,py+15,-1],[n,n.px,py,n.px+w/2,py+15,1]);
+    }
+  }
+  ctx.globalAlpha=1;drawBadges(vis);
+}
+function badgeSpots(p){
+  const ms=p.machs||[];if(!ms.length||!p.kids.length&&!ms.length)return[];
+  const lr=S.layout==='lr',sz=20,gap=4,tot=ms.length*sz+(ms.length-1)*gap;let cx,cy;
+  if(lr){const end=p.kids.length?p.kids[0].px-half(p.kids[0]):p.px+120;cx=(p.px+(p.depth?22:30)+end)/2;cy=p.py}
+  else{const lb=p.py+half(p)+36;let end=p.kids.length?p.kids[0].py:p.py+130;const hk=p.kids.find(k=>Math.abs(k.px-p.px)<half(k)+2);if(hk)end=hk.py-half(hk)-(recInfo(hk)?17:0);cx=p.px;cy=(lb+end)/2}
+  return [[ms,cx-11,cy-11,22]];
+}
+const badges=[];
+function drawBadges(vis){
+  badges.length=0;if(V.k<0.3)return;
+  for(const p of nodes){if(!p.machs||!vis(p))continue;
+    const dim=subSet&&!subSet.has(p);ctx.globalAlpha=dim?0.22:1;
+    for(const[ms,x,y,sz] of badgeSpots(p)){
+      const t=Math.floor(performance.now()/1100),ord=ms.slice().sort((a,b)=>roleOf(a)[0]-roleOf(b)[0]),m=ord[t%ord.length];
+      let show=m.id;if(m.tag){const al=D.tags[m.tag]||[];if(al.length>1)show=al[Math.floor(t/ms.length)%al.length]}
+      const on=sel&&sel.step===p;
+      rr(x-2,y-2,sz+4,sz+4,4);ctx.fillStyle='#16201f';ctx.fill();ctx.lineWidth=on?2.5:1.5;ctx.strokeStyle=on?'#ffffff':'#3fc1a5';ctx.stroke();
+      const ic=D.icons[show];if(ic!=null&&ATL)ctx.drawImage(ATL,(ic%D.cols)*16,Math.floor(ic/D.cols)*16,16,16,x+2,y+2,sz-4,sz-4);else{ctx.fillStyle=hashCol(show);ctx.fillRect(x+3,y+3,sz-6,sz-6)}
+      if(ms.length>1){ctx.beginPath();ctx.arc(x+sz+1,y-1,6,0,7);ctx.fillStyle='#3fc1a5';ctx.fill();ctx.font='700 9px "Segoe UI",system-ui,sans-serif';ctx.fillStyle='#0d1a17';ctx.fillText(ms.length,x+sz+1,y-6)}
+      if(m.need>1){ctx.font='700 9px "Segoe UI",system-ui,sans-serif';ctx.fillStyle='#fff';ctx.textAlign='right';ctx.fillText(fmt(m.need),x+sz+1,y+sz-9);ctx.textAlign='center'}
+      badges.push([p,x-2,y-2,x+sz+2,y+sz+2,m]);
+    }}
+  ctx.globalAlpha=1;
+}
+/* input */
+
+const keys={};let drag=null;const ptrs=new Map();
+function at(e){const r=cv.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]}
+function hit(e){const[mx,my]=at(e);const x=(mx-V.x)/V.k,y=(my-V.y)/V.k;for(let i=nodes.length-1;i>=0;i--){const n=nodes[i],s=(n.depth===0?56:42)/2+3;if(Math.abs(x-n.px)<s&&Math.abs(y-n.py)<s)return n}return null}
+cv.addEventListener('contextmenu',e=>e.preventDefault());
+cv.addEventListener('pointerdown',e=>{cv.focus();cv.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,at(e));drag={x:e.clientX,y:e.clientY,sx:e.clientX,sy:e.clientY,moved:false,b:e.button};if(ptrs.size===2){const[a,b]=[...ptrs.values()];drag.pd=Math.hypot(a[0]-b[0],a[1]-b[1])}});
+cv.addEventListener('pointermove',e=>{
+  if(!drag){hover(e);return}
+  if(ptrs.has(e.pointerId))ptrs.set(e.pointerId,at(e));
+  if(ptrs.size===2&&drag.pd){const[a,b]=[...ptrs.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);zoomAt((a[0]+b[0])/2,(a[1]+b[1])/2,d/drag.pd);drag.pd=d;drag.moved=true;return}
+  const dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag.x=e.clientX;drag.y=e.clientY;
+  if(Math.abs(e.clientX-drag.sx)+Math.abs(e.clientY-drag.sy)>4)drag.moved=true;
+  if(drag.moved){V.x+=dx;V.y+=dy;$('tip').style.display='none';draw()}
+});
+function badgeHit(e){const[mx,my]=at(e);const x=(mx-V.x)/V.k,y=(my-V.y)/V.k;return badges.find(b=>x>=b[1]&&x<=b[3]&&y>=b[2]&&y<=b[4])}
+function pillHit(e){const[mx,my]=at(e);const x=(mx-V.x)/V.k,y=(my-V.y)/V.k;return pills.find(p=>x>=p[1]&&x<=p[3]&&y>=p[2]-2&&y<=p[4]+2)}
+function stepRecipe(n,d){const rs=ranked(n.id);const i=rs.indexOf(n.ri);setPick(n.id,rs[(i+d+rs.length)%rs.length]);sel=n;regrow(true)}
+const up=e=>{ptrs.delete(e.pointerId);if(drag&&!drag.moved&&(drag.b===2||drag.b===1)){const n=hit(e);if(n&&!n.virtual&&!isMachPh(n.id)&&byOut[n.id]){openTab(n.id,n.need||1,n);drag=null;return}}if(drag&&!drag.moved&&drag.b===0&&tool==='sel'){const ph=pillHit(e);const bh=!ph&&badgeHit(e);if(bh){const p=bh[0];select({id:p.machs[0].id,step:p,machList:p.machs,parent:p,kids:[],depth:p.depth+1,virtual:true,mach:true,need:1});return void(drag=null)}if(ph)stepRecipe(ph[0],ph[5]);else{const n=hit(e);if(n)select(n);else if(subSet){subSet=null;draw()}}}if(!ptrs.size)drag=null};
+cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+function zoomAt(mx,my,f){const k=Math.min(4,Math.max(0.03,V.k*f));V.x=mx-(mx-V.x)*k/V.k;V.y=my-(my-V.y)*k/V.k;V.k=k;draw()}
+cv.addEventListener('wheel',e=>{e.preventDefault();const[mx,my]=at(e);zoomAt(mx,my,Math.exp(-e.deltaY*0.0015))},{passive:false});
+function hover(e){const bh=badgeHit(e);if(bh){cv.style.cursor='pointer';const t=$('tip'),[mx,my]=at(e);t.style.display='block';t.style.left=(mx+14)+'px';t.style.top=(my+10)+'px';t.textContent='Machines and tools for '+nm(bh[0].id)+': '+bh[0].machs.map(m=>(m.need>1?fmt(m.need)+'× ':'')+nm(m.id)).join(' + ');return}const ph=pillHit(e);if(ph){cv.style.cursor='pointer';const t=$('tip'),[mx,my]=at(e);t.style.display='block';t.style.left=(mx+14)+'px';t.style.top=(my+10)+'px';t.textContent=(ph[5]<0?'Previous':'Next')+' recipe for '+nm(ph[0].id);return}const n=hit(e),t=$('tip');if(!n){t.style.display='none';cv.style.cursor=tool==='pan'?'grab':'';return}cv.style.cursor='pointer';const[mx,my]=at(e);t.style.display='block';t.style.left=(mx+14)+'px';t.style.top=(my+10)+'px';const hv=D.hv[n.id];t.textContent=nm(cyc(n))+'  ·  '+qty(n.id,n.need)+(n.tag?'  ·  any of '+(D.tags[n.tag]||[]).length:'')+(n.kind==='raw'&&hv?'  ·  '+({crop:'harvested from crops',gen:'generates',block:'mined from ',mob:'dropped by ',chest:'in chests',brush:'brushed',gameplay:'gameplay',loot:'loot'}[hv[0][0]])+(hv[0][0]==='block'||hv[0][0]==='mob'?nm(D.idIx.get(hv[0][1])??0).replace(/^.*$/,m=>D.idIx.has(hv[0][1])?m:pretty(hv[0][1].split(':')[1]||'')):''):'')}
+addEventListener('keydown',e=>{
+  if(/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName))return;
+  if(e.code==='KeyF')focus(sel);if(e.code==='Home')fit();if(e.code==='KeyL')$('tLbl').click();
+  if(!sel||!/^Arrow/.test(e.key))return;e.preventDefault();
+  const lr=S.layout==='lr',sib=sel.parent?sel.parent.kids:[sel],i=sib.indexOf(sel);
+  const toParent=lr?'ArrowLeft':'ArrowUp',toKid=lr?'ArrowRight':'ArrowDown',prev=lr?'ArrowUp':'ArrowLeft',next=lr?'ArrowDown':'ArrowRight';
+  let n=null;if(e.key===toParent)n=sel.parent;else if(e.key===toKid)n=sel.kids[0];else if(e.key===prev)n=sib[i-1];else if(e.key===next)n=sib[i+1];
+  if(n){select(n);const[w,h]=size(),sx=n.px*V.k+V.x,sy=n.py*V.k+V.y;if(sx<60||sx>w-60||sy<60||sy>h-60)focus(n)}
+});
+let tool='sel';
+$('tSel').onclick=()=>{tool='sel';$('tSel').classList.add('on');$('tPan').classList.remove('on')};
+$('tPan').onclick=()=>{tool='pan';$('tPan').classList.add('on');$('tSel').classList.remove('on')};
+$('tFit').onclick=()=>fit();$('tFocus').onclick=()=>focus(sel);$('tRoot').onclick=()=>{select(nodes[0]);focus(nodes[0])};
+$('tLbl').onclick=()=>{$('tLbl').classList.toggle('on');draw()};
+new ResizeObserver(draw).observe(cv);
+
+/* ---------- selection + panel ---------- */
+let tab='item';
+let subSet=null,pathSet=null;
+function select(n,keepTab){
+  sel=n;subSet=new Set();const st=n.virtual?[]:[n];while(st.length){const x=st.pop();subSet.add(x);for(const k of x.kids)st.push(k)}
+  pathSet=new Set([n]);
+  draw();
+  $('hint').textContent=n.machList?'Machines for '+nm(n.step.id):nm(n.id);
+  if(!keepTab&&(tab==='totals'||tab==='about'||tab==='machines'))setTab('item');else panel();
+}
+function setTab(t){tab=t;document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));panel()}
+document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>setTab(b.dataset.t));
+function ins(r){const o=[];for(let k=0;k<r[2].length;k+=2)o.push([r[2][k],r[2][k+1]]);return o}
+function outs(r){const o=[];for(let k=0;k<r[1].length;k+=2)o.push([r[1][k],r[1][k+1]]);return o}
+function sizeWith(id,ri,need){
+  const old=S.pick[id],oldT=TABPICK.get(id);TABPICK.delete(id);S.pick[id]=ri;let steps=0,v=0;const rawK=new Set();
+  const go=(src,q,anc)=>{if(++v>60000)return;const i=resolve(src);if(anc.has(i))return;const c=choose(i,anc);if(c.none){rawK.add(i);return}if(c.loop)return;const r=D.recipes[c.ri],oc=outCount(r,i),cr=S.whole?Math.ceil(q/oc-1e-9):q/oc;steps++;anc.add(i);for(let k=0;k<r[2].length;k+=2){const x=r[2][k+1];if(x<0)continue;go(r[2][k],x*cr,anc)}anc.delete(i)};
+  const anc=new Set();go(id,need,anc);
+  if(old==null)delete S.pick[id];else S.pick[id]=old;if(oldT!=null)TABPICK.set(id,oldT);
+  return[steps,rawK.size,v>60000];
+}
+// raw cost: everything an item breaks down to, following the recipes chosen in this tree
+const RC=new Map();
+function rawCost(n,qty_,whole){
+  const key=n.id+'|'+qty_+'|'+whole+'|'+(n.parent?n.parent.id:'');if(RC.has(key))return RC.get(key);
+  const out={};let v=0,trunc=false;const anc=new Set(TABANC);for(let a=n.parent;a;a=a.parent)anc.add(a.id);
+  const go=(src,q)=>{if(++v>200000){trunc=true;return}const i=resolve(src);if(anc.has(i))return;const c=choose(i,anc);
+    if(c.none){out[i]=(out[i]||0)+q;return}if(c.loop)return;
+    const r=D.recipes[c.ri],oc=outCount(r,i),cr=whole?Math.ceil(q/oc-1e-9):q/oc;anc.add(i);
+    for(let k=0;k<r[2].length;k+=2){const qq=r[2][k+1];if(qq>0)go(r[2][k],qq*cr)}anc.delete(i)};
+  go(n.id,qty_);
+  const rows=Object.entries(out).map(([k,x])=>[+k,x]).sort((a,b)=>(isFluid(a[0])-isFluid(b[0]))||b[1]-a[1]);
+  const res={rows,trunc};if(RC.size>3000)RC.clear();RC.set(key,res);return res;
+}
+function rawCostHTML(n){
+  if(!S.rcost||n.mach||n.kind==='raw'||n.ri==null)return '';
+  const need=n.need||1,a=rawCost(n,need,S.whole),one=rawCost(n,1,false);
+  if(!a.rows.length)return '';
+  const per=new Map(one.rows);
+  const items=a.rows.filter(([i])=>!isFluid(i)).reduce((t,[,x])=>t+x,0);
+  return `<h4>Raw cost <small style="font-weight:400;color:var(--mute)">· everything it breaks down to</small></h4>
+  <div class="note" style="margin-bottom:4px">For ${esc(qty(n.id,need))}: ${fmt(items)} raw items${a.rows.some(([i])=>isFluid(i))?' plus fluids':''}. </div><div class="ln" style="cursor:default;color:var(--mute);font-size:11px"><span class="n"></span><span class="q" style="color:var(--mute)">${S.whole?'whole crafts':'exact'}</span><span class="q" style="color:var(--mute);min-width:62px;text-align:right">per 1, exact</span></div>
+  ${a.rows.map(([i,x])=>`<div class="ln" data-ri="${i}" style="cursor:pointer">${icon(i)}<span class="n">${esc(nm(i))}</span><span class="q">${esc(qty(i,x))}</span><span class="q" style="color:var(--mute);min-width:62px;text-align:right">${per.has(i)?esc(qty(i,per.get(i)))+' ea':''}</span></div>`).join('')}
+  ${a.trunc?'<p class="note">This one is huge, so the count stopped early.</p>':''}`;
+}
+function recList(n,max){
+  const rs=ranked(n.id);const anc=new Set();for(let a=n.parent;a;a=a.parent)anc.add(a.id);
+  return rs.slice(0,max).map((ri,k)=>{const r=D.recipes[ri],bad=usesAnc(ri,anc,n.id),sz=bad?null:sizeWith(n.id,ri,n.need||1),mc=machsOf(r).map(([m,c])=>(c>1?fmt(c)+'× ':'')+nm(m)).join(' + ')||'By hand';
+    return `<div class="rc${ri===n.ri?' on':''}${bad?' bad':''}" data-r="${ri}"><div class="ty"><span>${k+1}. ${esc(typeName(D.types[r[0]]))}${k===0&&rcost[ri]<Infinity?' <small>(simplest)</small>':''}${D.def[n.id]===ri&&k!==0?' <small>(recipe program\'s pick)</small>':''}</span><small>makes ${esc(qty(n.id,outCount(r,n.id)))}</small></div><div class="ins">${ins(r).map(([i,c])=>`<span>${icon(i)} ${esc(qty(i,Math.abs(c)))} ${esc(nm(i))}${c<0?' (kept)':''}</span>`).join('')}</div><div class="ins"><span>⚙ ${esc(mc)}</span>${sz?`<span>tree: ${sz[0]}${sz[2]?'+':''} steps · ${sz[1]} raw</span>`:'<span>loops back up this branch</span>'}${ins(r).some(([i])=>D.unobSet.has(resolve(i)))?'<span style="color:#ff8aa8">needs an item players can\'t get</span>':''}</div></div>`}).join('')+(rs.length>max?`<p class="note">${rs.length-max} more on the Recipes tab.</p>`:'');
+}
+function panel(){
+  const P=$('pane');const n=sel||nodes[0];if(!n){P.innerHTML='';return}
+  if(tab==='item'){
+    if(n.machList){
+      P.innerHTML=`<div class="hd">${icon(n.step.id)}<div><b>Machines for ${esc(nm(n.step.id))}</b><code>${n.machList.length} machine${n.machList.length>1?'s':''} and tools · not counted in the materials</code></div></div>`+howTo(n.step)+
+      (()=>{const r_=n.step.ri!=null?D.recipes[n.step.ri]:null;const{st,tools}=stations(n.machList,r_);
+        const verb={0:'holds the item',1:'heats it from below',3:'sits in front of the fan'};
+        const one=(m,sub)=>{const can=byOut[m.id]&&!isMachPh(m.id),al=m.tag?(D.tags[m.tag]||[]):[];return `${icon(m.id)} ${m.need>1?fmt(m.need)+'× ':''}<b>${esc(nm(m.id))}</b> <small>${esc(sub)}</small>${al.length>1?`<div class="ins"><span>Any one of: ${al.map(x=>esc(nm(x))).join(', ')}</span></div>`:''}<div class="act" style="margin-top:4px;display:flex;gap:6px;flex-wrap:wrap"><button class="wlink" data-g="${m.id}">What does it do? →</button>${can?`<button class="wlink" data-mo="${m.id}">Open its recipe tree →</button>`:''}</div>`};
+        return stepList(r_)+`<h4>Machines in order of use</h4>`+st.map((x,k)=>`<div class="rc"><div><b style="color:#7fd8c4">${k+1}.</b> ${one(x.m,roleOf(x.m)[1])}</div>${x.with.map(w=>`<div style="margin:6px 0 0 18px;padding-left:8px;border-left:2px solid #2f7d6c">${one(w,(D.ids[w.id]||'').match(/blaze/)?'heats it from below':(D.ids[w.id]||'').match(/depot|belt/)?'under it, holds the item':(D.ids[w.id]||'').match(/basin/)?'under it, holds the ingredients':'in front of the fan')}</div>`).join('')}</div>`).join('')+
+        (tools.length?`<h4>Tools (used, not used up)</h4>`+tools.map(m=>`<div class="rc">${one(m,'held or used, you keep it')}</div>`).join(''):'');})()
+      ;
+      P.querySelectorAll('[data-g]').forEach(b=>b.onclick=e=>{e.stopPropagation();openGuide(+b.dataset.g)});
+      P.querySelectorAll('[data-mo]').forEach(b=>b.onclick=()=>setRoot(+b.dataset.mo));
+      return;
+    }
+    const r=n.ri!=null?D.recipes[n.ri]:null;
+    const kind={raw:isMachPh(n.id)?'Multiblock or station: build it in the world from its parts.':n.variant?'Counted as raw: every recipe for it goes in circles (like turning its own variants back into it) or needs an item that no mod here provides.':isRawSet(n.id)?'Treated as raw: it has recipes, but the tree stops here. Water and lava count as raw by default.':'Raw: nothing in the pack crafts it. Gather, mine, farm or loot it.',loop:'Loop: every recipe for this needs something further up this branch, so the branch stops here.',rep:'Folded repeat: this item is drawn in full at its first spot in the tree. Its amount here still counts in Totals.',cut:'Not drawn past the depth limit.'}[n.kind]||'';
+    let h=`<div class="hd">${icon(n.id)}<div><b>${esc(nm(n.id))}</b><code>${esc(D.ids[n.id])}</code></div></div>
+    <div class="kv"><span>Needed</span><span>${esc(qty(n.id,n.need))}${n.cat?' (catalyst, reused)':''}</span><span>Mod</span><span>${esc(modOf(n.id))}</span>${r?`<span>Made by</span><span>${esc(typeName(D.types[r[0]]))}</span><span>Machine</span><span>${machsOf(r).map(([m,c])=>`<button class="wlink" data-g="${isTag(m)?(D.tags[m]||[m])[0]:m}">${c>1?fmt(c)+'× ':''}${esc(nm(m))}</button>`).join(' + ')||'By hand'}</span><span>Runs</span><span>${fmt(n.crafts)} × makes ${esc(qty(n.id,outCount(r,n.id)))}</span>`:''}<span>Level</span><span>${n.depth}</span><span>Tree</span><span>${nodes.length} blocks · ${Object.keys(raws).length} raw · ${steps} craft steps</span></div>`;
+    h+=`<div style="display:flex;gap:6px;margin:8px 0;flex-wrap:wrap"><button id="jOpenR">Recipes in JEI view (R)</button><button id="jOpenU">Uses (U)</button><button id="bmBtn">${BM.has(n.id)?'★ Bookmarked':'☆ Bookmark'} (A)</button></div>`;
+    if(n.ri!=null&&n.kind!=='raw')h+=howTo(n);
+    h+=rawCostHTML(n);
+    {const rs=ranked(n.id);if(rs.length&&n.kind!=='rep'&&n.kind!=='raw'&&!n.mach)h+=`<h4>Recipes that make it (${rs.length}) · pick one</h4>`+recList(n,8)}
+    if(n.tag){const m=D.tags[n.tag]||[];h+=`<h4>${D.ids[n.tag].startsWith('alt:')?'Any one of these':esc(nm(n.tag))} (${m.length}) · pick which one to use</h4>${(D.guessedSet||new Set()).has(n.tag)?'<p class="note">No file in the pack lists this group\'s members, so they\'re guessed from item names.</p>':''}<select id="tagSel" style="width:100%">${m.map(x=>`<option value="${x}"${x===n.id?' selected':''}>${esc(nm(x))}</option>`).join('')}</select>`}
+    if(kind)h+=`<p class="note">${kind}</p>`;
+    if(n.unob)h+=`<p class="note" style="color:#ff8aa8">Players can't obtain this on the server: nothing makes it after the pack's KubeJS changes, or every recipe needs something that can't be obtained.</p>`;
+    if(n.kind==='raw'||!(byOut[n.id]||[]).length){
+      const hv=D.hv[n.id]||[];const idOf=k=>D.idIx.get(k);const sn=k=>{if(k==='overhauled_farming:any_crop')return 'Any grown crop (Overhauled Farming)';const i=idOf(k);return i!=null?nm(i):pretty((k.split(':')[1]||k).split('/').pop())+(/crop|_bush|_stem/.test(k)?'':'')};
+      const kinds={crop:'Harvested from crops',gen:'Generates in the world',block:'Mined / broken from',mob:'Dropped by',brush:'Brushed from suspicious sand/gravel at',gameplay:'Fishing, bartering and other gameplay',chest:'Found in chests',loot:'Other loot'};
+      const groups={};for(const r of hv)(groups[r[0]]=groups[r[0]]||[]).push(r);
+      let w=Object.entries(groups).map(([k,rs])=>`<div class="note" style="margin:6px 0 2px;color:var(--ink)">${kinds[k]||k}</div>`+rs.map(([kd,src,c,silk,gen])=>{const i=idOf(src);return `<div class="ln">${i!=null?icon(i):''}<span class="n">${esc(kd==='chest'?sn(src)+' chest':kd==='gameplay'?pretty(src.split(':')[1]||src):sn(src))}${silk?` <span class="tg">${kd==='crop'?'when fully grown':'silk touch / special'}</span>`:''}${gen?` <span class="tg" style="white-space:normal">${esc(gen)}</span>`:''}</span>${c&&c!==1?`<span class="q">${c<1?Math.round(c*100)+'%':'~'+fmt(c)}</span>`:''}</div>`}).join('')).join('');
+      const k=D.ids[n.id],rules=[];
+      if(/^fluid:minecraft:water$|:water_bucket$/.test(k))rules.push('Infinite water: two source blocks side by side refill forever. Pump it, or fill buckets.');
+      if(/^fluid:minecraft:lava$|:lava_bucket$/.test(k))rules.push('Lava pools in caves and the Nether; a Create pump or buckets collect it.');
+      if(/milk/.test(k))rules.push('Use a bucket on a cow, goat or mooshroom.');
+      if(/_bucket$/.test(k)&&!/milk|water_|lava_/.test(k))rules.push('Fill an empty bucket from the fluid (pump, spout or source block).');
+      if(/(weathered|exposed|oxidized)_/.test(k))rules.push('Copper ages in the world over time from the plain version; wax it with honeycomb to stop it.');
+      if(/stripped_/.test(k))rules.push('Use an axe on the unstripped block.');
+      if(/filled_map/.test(k))rules.push('Use an empty map.');
+      if(D.src[n.id]&&!hv.length)rules.push('Your recipe program lists its source as: '+D.src[n.id]+'.');
+      if(rules.length)w=`<div class="note" style="margin:6px 0 2px;color:var(--ink)">In the world</div>`+rules.map(t=>`<div class="ln"><span class="n" style="white-space:normal">${esc(t)}</span></div>`).join('')+w;
+      const rs=byOut[n.id]||[];
+      if(rs.length)w+=`<div class="note" style="margin:6px 0 2px;color:var(--ink)">Recipes and machines that give it · click one to trace it</div>`+rs.slice(0,20).map(ri=>{const r=D.recipes[ri],side=r[1][0]!==n.id,mc=machsOf(r).map(([m,c])=>(c>1?fmt(c)+'× ':'')+nm(m)).join(' + ');return `<div class="rc" data-tr="${ri}"><div class="ty"><span>${esc(typeName(D.types[r[0]]))}${side?' <small>(side product)</small>':''}</span><small>gives ${esc(qty(n.id,outCount(r,n.id)))}</small></div><div class="ins">${ins(r).map(([i,c])=>`<span>${icon(i)} ${esc(qty(i,Math.abs(c)))} ${esc(nm(i))}</span>`).join('')}</div>${mc?`<div class="ins"><span>⚙ ${esc(mc)}</span></div>`:''}</div>`}).join('')+(rs.length>20?`<p class="note">${rs.length-20} more on the Recipes tab.</p>`:'');
+      h+=`<h4>What gives it</h4>`+(w||'<p class="note">Nothing in your exports makes or drops this. It may come from a structure, a villager trade or a command.</p>');
+    }
+    if(n.kids.length){h+=`<h4>Ingredients</h4>`+n.kids.map(k=>`<button class="ln${k.kind==='raw'?' raw':''}" data-n="${k.i}">${icon(k.id)}<span class="n">${esc(nm(k.id))}${k.tag&&(D.tags[k.tag]||[]).length>1?` <small style="color:#9cc2ff">or any of ${(D.tags[k.tag]||[]).length-1} others · click to pick</small>`:''}</span>${k.kind?`<span class="tg">${k.kind}</span>`:''}<span class="q">${esc(qty(k.id,k.need))}</span></button>`).join('')}
+    if(r){const by=outs(r).filter(o=>o[0]!==n.id);if(by.length)h+=`<h4>Also comes out</h4>`+by.map(([i,c])=>`<div class="ln">${icon(i)}<span class="n">${esc(nm(i))}</span><span class="q">${esc(qty(i,c*n.crafts))}</span></div>`).join('')}
+    const path=[];for(let a=n;a;a=a.parent)path.unshift(a);
+    h+=`<h4>Path from the top</h4><div class="path">${path.filter(a=>!a.virtual).map(a=>`<button data-n="${a.i}">${esc(nm(a.id))}</button>`).join('›')}</div>`;
+    const canRaw=(byOut[n.id]||[]).length>0&&!n.mach;
+    if(n.mach&&byOut[n.id]&&!isMachPh(n.id)){h+=`<p class="note">A machine used to make ${esc(nm(n.parent.id))}. It's not counted in the materials.</p><div style="margin:6px 0"><button id="mOpen">Open its own recipe tree</button></div>`}
+    else if(n.mach)h+=`<p class="note">A multiblock or station built in the world from its parts. Not counted in the materials.</p>`;
+    if(n.inMach&&!n.mach)h+=`<p class="note" style="color:#7fd8c4">Part of a machine's build tree, not counted in the materials.</p>`;
+    h+=`<div class="row" style="margin-top:12px;display:flex;flex-wrap:wrap;gap:6px">${n.depth>0?'<button id="mkRoot">Make this the top item</button>':''}${n.depth>0&&byOut[n.id]&&!isMachPh(n.id)?'<button id="newTab" title="Or right-click the block">Open in new tab</button>':''}${canRaw?`<button id="rawT">${isRawSet(n.id)?'Trace its recipe':'Treat as raw'}</button>`:''}</div>`;
+    P.innerHTML=h;
+    P.querySelectorAll('[data-ri]').forEach(d=>d.onclick=()=>{const k=nodes.find(x=>x.id===+d.dataset.ri);if(k){select(k);focus(k)}});
+    P.querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>{const k=nodes[+b.dataset.n];select(k);focus(k)});
+    P.querySelectorAll('.rc[data-r]').forEach(d=>d.onclick=()=>{if(d.classList.contains('bad'))return;setPick(n.id,+d.dataset.r);regrow(true)});
+    P.querySelectorAll('.rc[data-tr]').forEach(d=>d.onclick=()=>{setPick(n.id,+d.dataset.tr);S.raw.delete(n.id);S.expand.add(n.id);stuck.delete(n.id);regrow.dirty=true;regrow(true)});
+    $('tagSel')&&($('tagSel').onchange=e=>{S.tagPick[n.tag]=+e.target.value;regrow(true)});
+    P.querySelectorAll('[data-g]').forEach(b=>b.onclick=e=>{e.stopPropagation();openGuide(+b.dataset.g)});
+    $('bmBtn')&&($('bmBtn').onclick=()=>{toggleBM(n.id,n.ri);panel()});
+    $('jOpenR')&&($('jOpenR').onclick=()=>jOpen(n.id,'R'));$('jOpenU')&&($('jOpenU').onclick=()=>jOpen(n.id,'U'));
+    $('mkRoot')&&($('mkRoot').onclick=()=>setRoot(n.id));
+    $('newTab')&&($('newTab').onclick=()=>openTab(n.id,n.need||1,n));
+    $('mOpen')&&($('mOpen').onclick=()=>setRoot(n.id));
+    $('rawT')&&($('rawT').onclick=()=>{if(isRawSet(n.id)){S.raw.delete(n.id);if(RAW0.includes(D.ids[n.id]))S.expand.add(n.id)}else{S.raw.add(n.id);S.expand.delete(n.id)}regrow.dirty=true;regrow(true)});
+  }else if(tab==='recipes'){
+    const rs=ranked(n.id);const anc=new Set();for(let a=n.parent;a;a=a.parent)anc.add(a.id);
+    let h=`<div class="hd">${icon(n.id)}<div><b>${esc(nm(n.id))}</b><code>${rs.length} recipe${rs.length===1?'':'s'} make this</code></div></div>`;
+    if(!rs.length)h+='<p class="note">Nothing in the pack makes this item, so it is where the branch ends.</p>';
+    else h+='<p class="note">Sorted simplest first: fewest craft steps down to raw materials, never needing anything players cannot get. Pick one to use it everywhere this item appears. Greyed ones loop back up this branch.</p>'+recList(n,200);
+    P.innerHTML=h;
+    P.querySelectorAll('.rc').forEach(d=>d.onclick=()=>{if(d.classList.contains('bad'))return;setPick(n.id,+d.dataset.r);regrow(true)});
+  }else if(tab==='machines'){
+    const all=(grow.allM||[]).slice().sort((a,b)=>nm(a).localeCompare(nm(b)));
+    P.innerHTML=`<p class="note">Machines used anywhere in this tree. Untick one to leave it out of the tree and the totals.</p>
+    <div style="display:flex;gap:6px;margin:8px 0 10px"><button id="mAll">All on</button><button id="mNone">All off</button></div>
+    ${all.map(m=>`<label class="ln" style="cursor:pointer"><input type="checkbox" data-m="${m}" ${S.mach&&!S.machOff.has(m)?'checked':''}>${icon(m)}<span class="n">${esc(nm(m))}</span><button class="wlink" data-g="${isTag(m)?(D.tags[m]||[m])[0]:m}">info</button><span class="q">${grow.machN.get(m)?fmt(grow.machN.get(m))+'×':''}</span></label>`).join('')||'<p class="note">No machines in this tree.</p>'}`;
+    P.querySelectorAll('[data-m]').forEach(c=>c.onchange=()=>{const m=+c.dataset.m;if(c.checked){S.machOff.delete(m);if(!S.mach){S.mach=true;$('mach').checked=true;for(const x of all)if(x!==m)S.machOff.add(x)}}else S.machOff.add(m);regrow(true)});
+    P.querySelectorAll('[data-g]').forEach(b=>b.onclick=e=>{e.preventDefault();e.stopPropagation();openGuide(+b.dataset.g)});
+    $('mAll').onclick=()=>{S.machOff.clear();S.mach=true;$('mach').checked=true;regrow(true)};
+    $('mNone').onclick=()=>{S.mach=false;$('mach').checked=false;S.machOff.clear();regrow(true)};
+  }else if(tab==='totals'){
+    const rows=Object.entries(raws).map(([k,v])=>[+k,v]).sort((a,b)=>(isFluid(a[0])-isFluid(b[0]))||b[1]-a[1]);
+    const mx=Math.max(1,...rows.filter(r=>!isFluid(r[0])).map(r=>r[1]));const mf=Math.max(1,...rows.filter(r=>isFluid(r[0])).map(r=>r[1]));
+    const st=Object.entries(grow.stepTypes||{}).sort((a,b)=>b[1]-a[1]);
+    P.innerHTML=`<div class="hd">${icon(S.root)}<div><b>${esc(qty(S.root,S.amt))} ${esc(nm(S.root))}</b><code>${rows.length} raw materials · ${steps} craft steps</code></div></div>
+    ${nodes.some(n=>n.unob)?`<p class="note" style="color:#ff8aa8">This tree includes items players can't obtain on the server (pink dashed outline). Try another recipe for those branches.</p>`:''}
+    <h4>Raw materials per batch</h4>${rows.map(([i,v])=>`<div class="bar"><div class="r">${icon(i)}<span class="n">${esc(nm(i))}</span><b>${esc(qty(i,v))}</b></div><i><u style="width:${Math.max(2,v/(isFluid(i)?mf:mx)*100)}%;${isFluid(i)?'background:var(--fluid)':''}"></u></i></div>`).join('')}
+    <h4>Machines needed</h4>${(grow.machs||[]).map(i=>`<div class="ln">${icon(i)}<span class="n">${esc(nm(i))}</span><span class="q">${fmt(grow.machN.get(i)||1)}×</span></div>`).join('')||'<p class="note">Turn on Machines above to list them.</p>'}
+    ${false?`<h4>Raw materials for the machines</h4>`+Object.entries(grow.machRaw).map(([k,v])=>[+k,v]).sort((a,b)=>(isFluid(a[0])-isFluid(b[0]))||b[1]-a[1]).map(([i,v])=>`<div class="ln">${icon(i)}<span class="n">${esc(nm(i))}</span><span class="q">${esc(qty(i,v))}</span></div>`).join(''):''}
+    <h4>Machine runs</h4>${st.map(([t,c])=>`<div class="ln"><span class="n">${esc(typeName(D.types[t]))}</span><span class="q">${fmt(c)}</span></div>`).join('')}
+    ${grow.truncated?'<p class="note">This tree is huge, so the totals stopped counting early.</p>':''}`;
+  }else{
+    P.innerHTML=`<h4>Where the recipes come from</h4><p class="note">Every recipe comes from the [DEV] Modern Civilization &amp; Warfare pack you sent on 21 December (319 mods, NeoForge 1.21.1), read by your recipe program from the exact mod files in that pack. KubeJS changes are already applied, so removed recipes (like vanilla diamond armour, gated behind steel) are gone. NTM / HBM machine recipes (centrifuge, crystallizer, assembly machine, arc furnace and the rest) are read too. ${D.recipes.length.toLocaleString()} recipe entries; ${(D.unob||[]).length} items players can't obtain are marked.</p>
+    <h4>Not covered</h4><p class="note">Icons come straight from the pack's mod files. Items whose picture is a 3D model with no flat texture get a tinted stand-in. A few special recipes (map cloning, dye mixing, book copying) have no fixed inputs and are left out, under 1% of recipes. HBM ores come from the mod's own code, not its data files, so the tree shows them as raw with no harvest info.</p>
+    <h4>How the tree works</h4><p class="note">Each item uses its simplest route: the fewest craft steps down to raw materials (logs, ores, crops and the like count as free), skipping any route that needs an item players can't get; your program's pick only breaks ties, preferring normal crafting, then smelting and Create machines, with stonecutting and recycling last. Recipes that turn a block back into ingots, or a decorative variant back into the base block, are never the default. A branch ends when nothing makes the item (raw), when you've marked it as raw (water and lava are by default) or when every recipe needs something higher up the same branch (loop). Pick a different recipe on the Recipes tab.</p>`;
+  }
+}
+
+/* ---------- machines in order of use ---------- */
+const ROLE=[[/depot|basin$|belt|casting_basin|cutting_board/,0,'holds the item or ingredients'],[/blaze_burner/,1,'heats the basin'],[/encased_fan/,2,'blows air through the catalyst'],[/^machine:.*in front of the fan|catalyst|_sail$|soul_campfire/,3,'sits in front of the fan'],
+ [/mechanical_press/,4,'presses down on it'],[/mechanical_mixer/,4,'mixes the basin'],[/spout/,4,'pours fluid onto it'],[/deployer/,4,'holds a part and applies it'],[/mechanical_saw/,4,'cuts it'],[/crushing_wheel/,4,'crushes it'],[/millstone/,4,'grinds it'],[/mechanical_crafter/,4,'crafts the big grid'],[/item_drain/,4,'drains fluid out of it'],
+ [/crafting_table|workbench/,4,'crafting grid'],[/furnace|smoker|campfire/,4,'cooks or smelts it'],[/stonecutter/,4,'cuts the block'],[/smithing/,4,'upgrades it'],[/./,5,'does the processing']];
+function roleOf(m){const k=D.ids[m.id]||'';if(m.tool)return[9,'tool: used, not used up'];for(const[rx,o,d] of ROLE)if(rx.test(k))return[o,d];return[5,'does the processing']}
+const SUPPORT={depot:/mechanical_press|deployer|spout|mechanical_saw/,basin:/mechanical_mixer|mechanical_press|basin_foundry_lid/,blaze:/basin|mechanical_mixer|mechanical_press/,cat:/encased_fan/};
+function stations(list,r){
+  const work=[],sup=[],tools=[];
+  for(const m of list){const o=roleOf(m)[0];if(m.tool)tools.push(m);else if(o<=3)sup.push(m);else work.push(m)}
+  const sq=stepsOf(r);
+  if(sq){const order=[];for(const[ti] of sq[0]){const k=STEPMACH[D.types[ti]];if(k&&!order.includes(k))order.push(k)}work.sort((a,b)=>{const ia=order.indexOf(D.ids[a.id]),ib=order.indexOf(D.ids[b.id]);return(ia<0?99:ia)-(ib<0?99:ib)})}
+  const st=work.map(m=>({m,with:[]}));
+  for(const s_ of sup){const k=D.ids[s_.id]||'';const kind=/depot|belt/.test(k)?'depot':/basin/.test(k)?'basin':/blaze/.test(k)?'blaze':'cat';
+    const host=st.find(x=>SUPPORT[kind].test(D.ids[x.m.id]||''))||st.find(x=>SUPPORT[kind].test(x.with.map(w=>D.ids[w.id]).join(' ')));
+    if(host)host.with.push(s_);else st.unshift({m:s_,with:[]})}
+  return{st,tools};
+}
+function stepsOf(r){return r&&r[5]&&r[5][0]&&r[5][0].length?r[5]:null}
+const STEPMACH={'create:deploying':'create:deployer','create:pressing':'create:mechanical_press','create:filling':'create:spout','create:cutting':'create:mechanical_saw','create:item_application':'create:deployer'};
+function stepList(r){
+  const sq=stepsOf(r);if(!sq)return '';const[st,loops]=sq;
+  const verb={'create:deploying':'adds','create:item_application':'applies','create:filling':'pours','create:pressing':'presses it','create:cutting':'cuts it'};
+  const rows=st.map(([ti,held,q,keep],k)=>{const t=D.types[ti],mk=STEPMACH[t],mi=mk!=null?D.idIx.get(mk):null;
+    const what=held>=0?`${esc(verb[t]||'uses')} <b>${esc(qty(held,q))} ${esc(nm(isTag(held)?resolve(held):held))}</b>${keep?(isToolId(held)?' (the Deployer keeps holding this tool; it only wears down)':' (kept, not used up)'):''}`:esc(verb[t]||typeName(t));
+    return `<div class="ln" style="cursor:default"><b style="width:18px;color:#7fd8c4">${k+1}.</b>${mi!=null?icon(mi):''}<span class="n" style="white-space:normal">${esc(mi!=null?nm(mi):typeName(t))} ${what}</span></div>`}).join('');
+  return `<h4>Steps in order</h4><div class="ln" style="cursor:default"><b style="width:18px;color:#7fd8c4">0.</b><span class="n" style="white-space:normal">Put the starting item on a belt (or Depot) running past these machines</span></div>${rows}<p class="note">Repeat steps 1–${st.length} ${loops} time${loops>1?'s':''} per item${loops>1?' (the half-finished item loops back)':''}.</p>`;
+}
+/* ---------- how to do a step ---------- */
+const TOOL_RX=/(screwdriver|wrench|hammer|knife|knives|(^|_)saws?$|portable_saw|handsaw|chisel|mallet|(^|_)files?$|pliers|wire_cutters?|mortar|rolling_pin|spatula|shears|(^|_)axes?$|pickaxe|shovel|(^|_)hoes?$|flint_and_steel|drill|sand_?paper|chainsaw|tools\/)/;
+function isToolId(i){const s_=String(D.ids[isTag(i)?((D.tags[i]||[])[0]??i):i]||'')+' '+String(D.ids[i]||'');return TOOL_RX.test(s_.split(':').pop())||TOOL_RX.test(String(D.ids[i]||''))}
+function toolNote(i){const k=String(D.ids[isTag(i)?((D.tags[i]||[])[0]??i):i]||'').split(':').pop();
+  if(/knife|knives/.test(k))return ' Any knife works (flint, iron, gold, diamond, netherite).';
+  if(/chainsaw|drill/.test(k))return ' Powered tools need charge or fuel to work.';
+  if(/(^|_)axes?$/.test(k))return ' Any axe works.';
+  if(/pickaxe/.test(k))return ' Any pickaxe works.';
+  if(/shears/.test(k))return '';
+  return '';}
+// a sentence per kept tool or catalyst saying exactly what to do with it in this kind of recipe
+function toolHow(t,kept,q){
+  return kept.map(([i,c])=>{
+    const more=isTag(i)&&(D.tags[i]||[]).length>1,T=`<b>${esc(nm(isTag(i)?resolve(i):i))}</b>${more?' (or similar)':''}`,tool=isToolId(i),note=toolNote(i);
+    const id_=String(D.ids[isTag(i)?((D.tags[i]||[])[0]??i):i]||'');
+    if(!tool){
+      if(/mold/.test(id_))return ` <b>Mold:</b> put ${T} in the press's mold slot (right-click the press with it). It stays there and is reused for every craft.`;
+      if(/item_application|deploying|cutting/.test(t))return ` You keep the ${T}; it isn't used up.`;
+      return ` ${T} stays in the machine and isn't used up, so you get it back.`;}
+    const wear=/wrench/.test(id_)&&!/pipe_wrench/.test(id_)?'The wrench has no durability, so it comes back untouched and you can reuse it.':'It loses 1 durability per craft and stays in the grid, so you can keep crafting with it until it breaks.';
+    if(/crafting_shaped|crafting_shapeless|shaped_fluid|shapeless_fluid/.test(t))
+      return ` <b>Tool:</b> put the ${T} in an empty slot of the grid along with the parts${/shaped/.test(t)&&!/shapeless/.test(t)?' (it sits where the pattern shows it)':''}. ${wear}${note}`;
+    if(t==='create:deploying')
+      return ` <b>Tool:</b> give the ${T} to the Deployer (right-click the Deployer with it, or feed it in with a funnel). The Deployer uses it on the item the same way you would, wearing it down, but keeps holding it.${note}`;
+    if(t==='create:item_application')
+      return ` <b>Tool:</b> hold the ${T} in your main hand and right-click the block. It wears down a little but you keep it.${note}`;
+    if(/cutting_board|farmersdelight:cutting|farm_and_charm:cutting/.test(t))
+      return ` <b>Tool:</b> each cut costs the ${esc(nm(isTag(i)?resolve(i):i))} 1 durability; it isn't used up.${note}`;
+    if(t==='create:sequenced_assembly')
+      return ` <b>Tool:</b> one of the Deployers on the line holds ${T} for its step. It keeps holding it, so the tool only wears down and is never used up.${note}`;
+    return ` <b>Tool:</b> the ${T} is needed for this step but isn't used up. Keep it in the machine's tool slot (or in your hand if the machine has none) while it works; it only loses durability.${note}`;
+  }).join('');
+}
+function howTo(n){
+  if(n.ri==null)return '';
+  const r=D.recipes[n.ri],t=D.types[r[0]],out=n.id,oc=outCount(r,out),runs=n.crafts||1;
+  const q=(i,c)=>{const r_=isTag(i)?resolve(i):i,more=isTag(i)&&(D.tags[i]||[]).length>1;return `<b>${esc(qty(i,Math.abs(c)))} ${esc(nm(r_))}</b>${more?' (or similar)':''}`};
+  const all=ins(r),items=all.filter(([i])=>!isFluid(i)),fluids=all.filter(([i])=>isFluid(i)),kept=all.filter(([,c])=>c<0),used=all.filter(([,c])=>c>=0);
+  const q2=(i,c)=>q(i,c);
+  const list=a=>a.map(([i,c])=>q(i,c)).join(', ').replace(/, ([^,]*)$/,' and $1')||'the ingredients';
+  const O=q(out,oc),ms=machsOf(r).map(([m])=>D.ids[isTag(m)?(D.tags[m]||[m])[0]:m]||'');
+  const heat=ms.includes('create:blaze_burner')?' Put a lit <b>Blaze Burner</b> under the basin and keep it fuelled (superheated recipes need it fed a Blaze Cake).':'';
+  const keptT=toolHow(t,kept,q);
+  const side=outs(r).filter(([i])=>i!==out);const sideT=side.length?` You also get ${side.map(([i,c])=>q(i,c)).join(', ')}.`:'';
+  const fanVia=m=>{const k=machsOf(r).find(([x])=>D.ids[x]!=='create:encased_fan');return k?esc(nm(k[0])):'the catalyst'};
+  let txt;
+  switch(t){
+    case 'minecraft:crafting_shaped':case 'minecraft:crafting_shapeless':case 'immersiveengineering:shaped_fluid':case 'immersiveengineering:shapeless_fluid':case 'hbm:crafting_shaped':case 'hbm:crafting_shapeless':
+      txt=`Open a <b>Crafting Table</b> and place ${list(used)} in the grid${/shapeless/.test(t)?' in any arrangement':' in the recipe pattern (press R for the JEI view)'}. Take out ${O}.`;break;
+    case 'minecraft:smelting':txt=`Put ${list(used)} in the top slot of a <b>Furnace</b> with fuel (coal, charcoal or a lava bucket) underneath. Collect ${O} from the right. About 10 seconds each.`;break;
+    case 'minecraft:blasting':txt=`Put ${list(used)} in a <b>Blast Furnace</b> with fuel underneath. It smelts twice as fast as a furnace and gives ${O}.`;break;
+    case 'minecraft:smoking':txt=`Put ${list(used)} in a <b>Smoker</b> with fuel underneath to cook it into ${O}.`;break;
+    case 'minecraft:campfire_cooking':txt=`Place ${list(used)} on a lit <b>Campfire</b> (right-click). After about 30 seconds it pops off as ${O}.`;break;
+    case 'minecraft:stonecutting':txt=`Put ${list(used)} in a <b>Stonecutter</b> and pick ${O} from the list.`;break;
+    case 'minecraft:smithing_transform':txt=`In a <b>Smithing Table</b>, put the upgrade template, ${list(used)} in the three slots to get ${O}.`;break;
+    case 'create:pressing':txt=`Put ${list(used)} on a <b>Depot</b> (or a belt) directly under a <b>Mechanical Press</b> that is powered by rotation. Each press flattens it into ${O}.`;break;
+    case 'create:compacting':txt=`Put ${list(used)} into a <b>Basin</b> under a <b>Mechanical Press</b> powered by rotation. The press packs them into ${O}, which comes out of the basin's side (add a funnel, chute or pipe to collect it).${heat}`;break;
+    case 'create:mixing':txt=`Fill a <b>Basin</b> with ${list(used)}${fluids.length?' (pipe fluids in, drop or funnel items in)':''} and put a <b>Mechanical Mixer</b> above it, powered by rotation. It stirs them into ${O}; take it from the basin's side with a funnel, or a pipe for fluids.${heat}`;break;
+    case 'create:crushing':txt=`Drop ${list(used)} between two <b>Crushing Wheels</b> spinning toward each other (they need fast rotation). ${O} falls out underneath.`;break;
+    case 'create:milling':txt=`Put ${list(used)} into a <b>Millstone</b> powered by rotation (from the top or with a funnel). It grinds it into ${O}; pull it out from the side or bottom.`;break;
+    case 'create:filling':{const it=items.length?list(items):'the item';const fl=fluids.length?list(fluids):'the fluid';txt=`Put ${it} on a <b>Depot</b> (or belt) under a <b>Spout</b>, and pipe ${fl} into the spout. It pours the fluid in, making ${O}.`;break}
+    case 'create:emptying':txt=`Roll or drop ${list(used)} onto an <b>Item Drain</b>. It drains out ${O}; pipe the fluid away from the drain.`;break;
+    case 'create:deploying':{const base=items.find(([,c])=>c>=0)||items[0],held=items.filter(x=>x!==base&&x[1]>=0),tl=items.filter(x=>x!==base&&x[1]<0);txt=`Put ${base?q(base[0],base[1]):'the item'} on a <b>Depot</b> (or belt) in front of a <b>Deployer</b> holding ${held.length?list(held):tl.length?'the tool':'the other ingredient'}, powered by rotation. The deployer applies it, making ${O}.`;break}
+    case 'create:item_application':{const base=items[0],held=items.slice(1);txt=`Place ${base?q(base[0],base[1]):'the block'} in the world, hold ${held.length?list(held):'the other ingredient'} and right-click it to get ${O} (a Deployer can do it too).`;break}
+    case 'create:sequenced_assembly':if(stepsOf(r)){const[st,loops]=stepsOf(r);const vb={'create:deploying':'a Deployer adds','create:item_application':'a Deployer applies','create:filling':'a Spout pours in','create:pressing':'a Mechanical Press presses it','create:cutting':'a Mechanical Saw cuts it'};
+      txt=`Sequenced assembly: put the starting item on a belt and pass it through, in order: `+st.map(([ti,held,q],k)=>`<b>${k+1}.</b> ${esc(vb[D.types[ti]]||typeName(D.types[ti]))}${held>=0&&!/press|cut/.test(D.types[ti])?' '+q2(held,q):''}`).join('; ')+`. Loop it through all ${st.length} steps ${loops} time${loops>1?'s':''} and it becomes ${O}.`;break}
+      txt=`Sequenced assembly: put the starting item on a belt and send it past the machines for each step in order (<b>Deployers</b> hold parts, a <b>Mechanical Press</b> presses, a <b>Spout</b> pours). The half-finished item loops through all steps until it becomes ${O}. Parts used in total: ${list(used)}.`;break;
+    case 'create:mechanical_crafting':txt=`Place <b>Mechanical Crafters</b> in the recipe's grid shape (press R for the JEI view), connect them so they all point to one end, power them with rotation, insert ${list(used)}, and trigger with redstone. The last crafter pushes out ${O}.`;break;
+    case 'create:cutting':txt=`Send ${list(used)} on a belt or depot under a <b>Mechanical Saw</b> that is powered by rotation. It cuts it into ${O}.`;break;
+    case 'create:splashing':txt=`Put a powered <b>Encased Fan</b> blowing through ${fanVia()} (for water: a water source block right in front of the fan). Drop ${list(used)} into the air stream, or run it on a belt through it. It washes into ${O}.`;break;
+    case 'create:haunting':txt=`Put a powered <b>Encased Fan</b> blowing through ${fanVia()} (soul fire on soul sand, or a soul campfire, right in front of the fan). Drop ${list(used)} into the air stream or belt it through. It turns into ${O}.`;break;
+    case 'farmersdelight:cutting':{const tool=kept[0];txt=`Place ${list(used)} on a <b>Cutting Board</b> and right-click it while holding ${tool?q(tool[0],1):'a knife'}. You get ${O}.`;break}
+    case 'farmersdelight:cooking':txt=`Put ${list(used)} in a <b>Cooking Pot</b> sitting on a heat source (stove, campfire or fire). Collect ${O} (some meals need a bowl in the container slot).`;break;
+    case 'tacz:gun_smith_table_crafting':txt=`Open a <b>Gun Smith Table</b>, find ${O} in its list, and craft it with ${list(used)} in your inventory.`;break;
+    case 'createbigcannons:melting':txt=`Put ${list(used)} in a <b>Basin</b> with a <b>Basin Foundry Lid</b> and heat it (a Blaze Burner underneath). It melts into ${O}; pipe it out.`;break;
+    case 'tfmg:vat_machine_recipe':case 'tfmg:vat':txt=`Build the chemical vat setup (${machsOf(r).map(([m,c])=>(c>1?fmt(c)+'× ':'')+esc(nm(m))).join(' + ')}), load ${list(used)} into it and run it to produce ${O}.`;break;
+    case 'tfmg:casting':txt=`Pipe ${list(used)} into a <b>Casting Basin</b>; it cools into ${O}.`;break;
+    default:{const mm=machsOf(r).map(([m,c])=>(c>1?fmt(c)+'× ':'')+'<b>'+esc(nm(m))+'</b>').join(' + ');txt=`Use ${mm||'the machine'} with ${list(used)} to make ${O} (${esc(typeName(t))}).`}
+  }
+  if(FANNAME[t]&&!/splashing|haunting/.test(t))txt=`Put a powered <b>Encased Fan</b> blowing through ${fanVia()}. Drop ${list(used)} into the air stream, or belt it through. It turns into ${O}.`;
+  return `<div class="how"><div class="note" style="color:var(--ink);font-weight:600;margin-bottom:3px">How to do this step</div>${txt}${keptT}${sideT}${runs>1?` <span style="color:#9cc2ff">Do it ${fmt(runs)} times for this tree.</span>`:''}</div>`;
+}
+/* ---------- JEI viewer: layouts taken from JEI's source (mezz/JustEnoughItems 1.21.1) ---------- */
+let U=3;   // GUI scale (2 on small screens)
+let J={item:null,mode:'R',list:[],i:0,tabs:[],tab:0},byIn=null;
+function buildByIn(){byIn=[];D.recipes.forEach((r,ri)=>{for(let k=0;k<r[2].length;k+=2){const x=r[2][k];const ms=isTag(x)?(D.tags[x]||[]):[x];for(const m of ms)(byIn[m]=byIn[m]||[]).push(ri)}});for(const k in byIn)byIn[k]=[...new Set(byIn[k])]}
+function jCyc(t){const m=D.tags[t]||[];return m.length?m[Math.floor(performance.now()/1100)%m.length]:t}
+const FUELS=['minecraft:coal','minecraft:charcoal','minecraft:lava_bucket','minecraft:coal_block','minecraft:blaze_rod'];
+function L(cls,x,y,extra){return `<div class="jl ${cls}" style="left:${x*U}px;top:${y*U}px">${extra||''}</div>`}
+function itemAt(x,y,id,cnt){if(id==null)return '';const show=isTag(id)?jCyc(id):id;return `<div class="jl item" style="left:${x*U}px;top:${y*U}px" data-j="${show}" data-t="${isTag(id)?id:''}" data-c="${cnt!=null?cnt:''}">${icon(show)}${isTag(id)?'<b class="tg"></b>':''}${cnt!=null&&cnt!==1?`<i>${esc(isFluid(show)?fmt(cnt):fmt(cnt))}</i>`:''}</div>`}
+// slot at JEI coordinates (x,y): background drawn 1px up-left, item at x,y
+function slot(x,y,id,cnt){return L('slot',x-1,y-1)+itemAt(x,y,id,cnt)}
+function outSlot(x,y,id,cnt){return L('out',x-5,y-5)+itemAt(x,y,id,cnt)}
+function craftingIndex(i,w,h){if(w===1){return h===3||h===2?i*3+1:4}if(h===1)return i+3;if(w===2){let k=i;if(i>1){k++;if(i>3)k++}return k}if(h===2)return i+3;return i}
+function shapelessSize(n){return n>4?3:n>1?2:1}
+function jLayout(r){
+  const t=D.types[r[0]],I=ins(r),O=outs(r);let W,H,h='';
+  if(/crafting_shaped|crafting_shapeless|shaped_fluid|shapeless_fluid|hbm:crafting|turn_and_copy/.test(t)){
+    W=116;H=54;const cells=new Array(9).fill(null);let shapeless=false;
+    if(r[4]){const[rows,km]=r[4];const w=Math.max(...rows.map(x=>x.length)),hh=rows.length;let i=0;for(let y=0;y<hh;y++)for(let x=0;x<w;x++){const ch=rows[y][x];const id=ch&&ch!==' '?km[ch]:null;cells[craftingIndex(i,w,hh)]=id??null;i++}}
+    else{shapeless=/shapeless/.test(t)||true;const flat=[];for(const[i,c] of I)for(let k=0;k<Math.min(9,Math.abs(c));k++)flat.push(i);const n=Math.min(9,flat.length),sz=shapelessSize(n);flat.slice(0,9).forEach((id,i)=>cells[sz===3?i:craftingIndex(i,sz,sz)]=id)}
+    for(let y=0;y<3;y++)for(let x=0;x<3;x++)h+=slot(x*18+1,y*18+1,cells[y*3+x],1);
+    h+=L('arrow',61,(H-16)/2);h+=outSlot(95,19,O[0]&&O[0][0],O[0]&&O[0][1]);
+    if(shapeless&&!r[4])h+=L('shapeless',W-9,0);
+  }else if(/minecraft:(smelting|blasting|smoking)$/.test(t)){
+    W=82;H=54;h+=slot(1,1,I[0]&&I[0][0],1);h+=slot(1,37,FUELS.map(f=>D.idIx.get(f)).filter(x=>x!=null)[Math.floor(performance.now()/1100)%3],1);h+=L('flame',1,20);
+    h+=L('arrow',24,17);h+=outSlot(W-21,19,O[0][0],O[0][1]);
+    h+=L('txt',24,40,{smelting:'10s',blasting:'5s',smoking:'5s'}[t.split(':')[1]]||'');
+  }else if(t==='minecraft:campfire_cooking'){
+    W=82;H=44;h+=slot(1,1,I[0]&&I[0][0],1);h+=L('flame',1,20);h+=L('arrow',24,7);h+=outSlot(W-21,9,O[0][0],O[0][1]);h+=L('txt',24,32,'30s');
+  }else if(t==='minecraft:stonecutting'){
+    W=82;H=34;h+=slot(1,9,I[0]&&I[0][0],1);h+=L('arrow',26,9);h+=outSlot(61,9,O[0][0],O[0][1]);
+  }else if(t==='minecraft:smithing_transform'){
+    W=108;H=28;const tpl=null;h+=slot(1,6,tpl,1);h+=slot(19,6,I[0]&&I[0][0],1);h+=slot(37,6,I[1]&&I[1][0],1);h+=L('arrow',61,6);h+=outSlot(91,6,O[0][0],O[0][1]);
+  }else{
+    // generic category (mod categories draw their own art; this uses JEI's standard slots and arrow)
+    const per=3,rows=Math.max(1,Math.ceil(I.length/per)),oh=O.length;W=Math.max(116,61+34+ (oh>1?18:0));
+    H=Math.max(54,rows*18,oh*18+10);
+    I.forEach(([id,c],k)=>{const x=(k%per)*18+1,y=Math.floor(k/per)*18+1+Math.max(0,(H-rows*18)/2);h+=slot(x,y,id,Math.abs(c))});
+    h+=L('arrow',61,(H-16)/2);
+    O.forEach(([id,c],k)=>{const y=(H-(oh*18+(oh>1?4:8)))/2+k*18+5;h+=k===0?outSlot(95,Math.max(5,y),id,c):slot(95,Math.max(5,y),id,c)});
+  }
+  return `<div style="position:relative;width:${W*U}px;height:${H*U}px">${h}</div>`;
+}
+function jGroup(){const tabs=[];J.list.forEach((ri,k)=>{const t=D.recipes[ri][0];let g=tabs.find(x=>x.t===t);if(!g){g={t,rs:[]};tabs.push(g)}g.rs.push(ri)});J.tabs=tabs}
+function catIcon(ti){const ms=machOf[ti]||[];const m=(FAN[ti]||[])[0]?.[0]??ms[0];return m!=null?(isTag(m)?(D.tags[m]||[m])[0]:m):null}
+function jRender(){
+  U=innerWidth<640?2:3;document.getElementById('jei').style.setProperty('--u',U);
+  const g=J.tabs[J.tab];
+  $('jtabs').innerHTML=J.tabs.map((x,k)=>{const ic=catIcon(x.t);return `<button class="jtab${k===J.tab?' on':''}" data-tab="${k}" title="${esc(typeName(D.types[x.t]))} (${x.rs.length})">${ic!=null?icon(ic):''}</button>`}).join('');
+  $('jmode').textContent=(J.mode==='R'?'Recipes for ':'Uses of ')+nm(J.item);
+  if(!g){$('jcname').textContent=nm(J.item);$('jpage').textContent='';$('jcat').innerHTML='';$('jbody').innerHTML=`<p style="padding:10px;color:#555;font-weight:400">${J.mode==='R'?'No recipe makes this item. See “What gives it” in the side panel.':'This item isn\'t used in any recipe.'}</p>`;$('jbm').className='jbmk'+(BM.has(J.item)?' on':'');return}
+  const ri=g.rs[J.i],r=D.recipes[ri];
+  $('jcname').textContent=typeName(D.types[g.t]);$('jpage').textContent=`${J.i+1}/${g.rs.length}`;
+  $('jcat').innerHTML=machsOf(r).map(([m,c])=>{const id=isTag(m)?jCyc(m):m;return `<div class="s" data-j="${id}" data-c="${c}"><span style="display:inline-block;transform:scale(${U*0.8})">${icon(id)}</span></div>`}).join('');
+  $('jbody').innerHTML=jLayout(r);
+  const out=r[1][0];$('jbm').className='jbmk'+(BM.has(out)?' on':'');$('jbm').dataset.i=out;
+}
+function jOpen(item,mode){
+  if(!byIn)buildByIn();J.item=item;J.mode=mode||'R';
+  J.list=J.mode==='R'?ranked(item).slice():(byIn[item]||[]).slice();jGroup();J.tab=0;J.i=0;
+  if(J.mode==='R'){const cur=nodes.find(n=>n.id===item&&n.ri!=null);if(cur){J.tabs.forEach((g,k)=>{const x=g.rs.indexOf(cur.ri);if(x>=0){J.tab=k;J.i=x}})}}
+  $('jei').hidden=false;jRender();
+}
+$('jx').onclick=()=>$('jei').hidden=true;
+$('jei').addEventListener('click',e=>{if(e.target.id==='jei')$('jei').hidden=true});
+$('jp').onclick=()=>{const g=J.tabs[J.tab];if(g){J.i=(J.i-1+g.rs.length)%g.rs.length;jRender()}};
+$('jn').onclick=()=>{const g=J.tabs[J.tab];if(g){J.i=(J.i+1)%g.rs.length;jRender()}};
+$('jcp').onclick=()=>{if(J.tabs.length){J.tab=(J.tab-1+J.tabs.length)%J.tabs.length;J.i=0;jRender()}};
+$('jcn').onclick=()=>{if(J.tabs.length){J.tab=(J.tab+1)%J.tabs.length;J.i=0;jRender()}};
+$('jtabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(b){J.tab=+b.dataset.tab;J.i=0;jRender()}});
+$('jbm').onclick=()=>{const g=J.tabs[J.tab];const id=g?D.recipes[g.rs[J.i]][1][0]:J.item;toggleBM(id,g?g.rs[J.i]:null);jRender()};
+$('jtree').onclick=()=>{const g=J.tabs[J.tab];const ri=g?g.rs[J.i]:null;$('jei').hidden=true;if(ri==null){setRoot(J.item);return}const out=D.recipes[ri][1][0];setRoot(out);S.pick[out]=ri;regrow(true)};
+const jClick=(e,mode)=>{const sl=e.target.closest('[data-j]');if(sl){e.preventDefault();jOpen(+sl.dataset.j,mode)}};
+['jbody','jcat'].forEach(id=>{$(id).addEventListener('click',e=>jClick(e,'R'));$(id).addEventListener('contextmenu',e=>jClick(e,'U'))});
+const JT=$('jtip');
+$('jei').addEventListener('mousemove',e=>{const sl=e.target.closest('[data-j]');if(!sl){JT.hidden=true;return}const i=+sl.dataset.j,t=sl.dataset.t,c=sl.dataset.c;
+  JT.innerHTML=`${esc(nm(i))}${c&&c!=='1'?` <span class="gr">× ${esc(isFluid(i)?fmt(+c)+' mB':fmt(+c))}</span>`:''}${t?`<div class="gr">Accepts any: ${esc(D.ids[+t])}</div>`:''}<div class="mod">${esc(modOf(i))}</div>`;JT.hidden=false;JT.style.left=(e.clientX+14)+'px';JT.style.top=(e.clientY+10)+'px'});
+setInterval(()=>{if(!$('jei').hidden&&J.tabs.length)jRender()},1100);
+addEventListener('keydown',e=>{
+  if(!$('jei').hidden){const k=e.key;if(k==='Escape')$('jei').hidden=true;else if(k==='ArrowLeft')$('jp').click();else if(k==='ArrowRight')$('jn').click();else if(k==='ArrowUp')$('jcp').click();else if(k==='ArrowDown')$('jcn').click();else if(e.code==='KeyR')jOpen(J.item,'R');else if(e.code==='KeyU')jOpen(J.item,'U');else if(e.code==='KeyA')$('jbm').click();else return;e.preventDefault();e.stopImmediatePropagation();return}
+  if(/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName))return;
+  if(sel&&!sel.machList&&(e.code==='KeyR'||e.code==='KeyU')){jOpen(sel.id,e.code==='KeyR'?'R':'U');e.stopImmediatePropagation()}
+  if(sel&&!sel.machList&&e.code==='KeyA'){toggleBM(sel.id,sel.ri);panel();e.stopImmediatePropagation()}
+},true);
+/* ---------- bookmarks ---------- */
+const BM=new Map();   // item id -> chosen recipe (or null)
+function bmSave(){try{localStorage.setItem('blocktree.bookmarks',JSON.stringify([...BM].map(([i,r])=>[D.ids[i],r])))}catch{}snap()}
+function bmLoad(list){try{const raw=list||JSON.parse(localStorage.getItem('blocktree.bookmarks')||'[]');for(const[k,r] of raw){const i=D.idIx.get(k);if(i!=null)BM.set(i,r)}}catch{}}
+function toggleBM(id,ri){if(BM.has(id))BM.delete(id);else BM.set(id,ri??null);bmSave();if(!$('bmk').hidden)bmRender()}
+function bmRender(){
+  const L_=[...BM.keys()];
+  $('bml').innerHTML=L_.length?L_.map(i=>`<div class="ci" data-i="${i}">${icon(i)}<span>${esc(nm(i))}</span><small>${esc(modOf(i))}</small><button class="wlink" data-rm="${i}" title="Remove bookmark">✕</button></div>`).join(''):'<p class="note" style="padding:10px">No bookmarks yet. Select an item and press A, use the ☆ Bookmark button in its panel, or the bookmark icon in the JEI view.</p>';
+}
+$('bml').addEventListener('click',e=>{const rm=e.target.closest('[data-rm]');if(rm){e.stopPropagation();toggleBM(+rm.dataset.rm);return}const it=e.target.closest('.ci');if(it){const i=+it.dataset.i,r=BM.get(i);setRoot(i);if(r!=null){S.pick[i]=r;regrow(true)}$('bmk').hidden=true;$('tBm').classList.remove('on')}});
+function openBM(){$('bmk').hidden=false;$('tBm').classList.add('on');$('cat').hidden=true;$('tCat').classList.remove('on');$('guide').hidden=true;$('tGuide').classList.remove('on');bmRender()}
+$('tBm').onclick=()=>{if($('bmk').hidden)openBM();else{$('bmk').hidden=true;$('tBm').classList.remove('on')}};
+$('bmx').onclick=()=>{$('bmk').hidden=true;$('tBm').classList.remove('on')};
+addEventListener('keydown',e=>{if(/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)||!$('jei').hidden)return;if(e.code==='KeyB')$('tBm').click()});
+/* ---------- catalogue of craftable items ---------- *//* ---------- catalogue of craftable items ---------- */
+let CAT=null,catShown=0;
+function catItems(){
+  if(!CAT){CAT=[];for(let i=0;i<D.ids.length;i++){if(!byOut[i]||isTag(i)||isMachPh(i))continue;CAT.push(i)}CAT.sort((a,b)=>nm(a).localeCompare(nm(b)));
+    const mods=[...new Set(CAT.map(i=>modOf(i)))].sort((a,b)=>a.localeCompare(b));$('cm').innerHTML='<option value="">All mods</option>'+mods.map(m=>`<option>${esc(m)}</option>`).join('')}
+  const q=norm($('cq').value||''),md=$('cm').value;
+  return CAT.filter(i=>(!md||modOf(i)===md)&&(!q||norm(nm(i)).includes(q)||norm(D.ids[i]).includes(q)));
+}
+function catRender(more){
+  const L=catItems();if(!more)catShown=0;const upto=Math.min(L.length,catShown+(more?600:600));
+  let h='',last=more?$('cl').dataset.last||'':'';
+  for(let k=catShown;k<upto;k++){const i=L[k],c=(nm(i)[0]||'#').toUpperCase(),L1=/[A-Z]/.test(c)?c:'#';if(L1!==last){h+=`<div class="lh" id="cl-${L1}">${L1}</div>`;last=L1}
+    h+=`<button class="ci" data-i="${i}">${icon(i)}<span>${esc(nm(i))}</span><small>${D.unobSet.has(i)?'<b style="color:#ff8aa8">can\'t get</b> · ':''}${esc(modOf(i))}</small></button>`}
+  if(more)$('cl').insertAdjacentHTML('beforeend',h);else{$('cl').innerHTML=h;$('cl').scrollTop=0}
+  $('cl').dataset.last=last;catShown=upto;
+  $('cn').textContent=`${L.length.toLocaleString()} craftable item${L.length===1?'':'s'}`+(L.length>catShown?` · showing ${catShown.toLocaleString()}, scroll for more`:'');
+  const letters=[...new Set(L.map(i=>{const c=(nm(i)[0]||'#').toUpperCase();return /[A-Z]/.test(c)?c:'#'}))];
+  $('cabc').innerHTML=letters.map(c=>`<button data-l="${c}">${c}</button>`).join('');
+}
+$('cl').addEventListener('click',e=>{const b=e.target.closest('.ci');if(!b)return;setRoot(+b.dataset.i);$('cat').hidden=true;$('tCat').classList.remove('on')});
+$('cl').addEventListener('scroll',()=>{const el=$('cl');if(el.scrollTop+el.clientHeight>el.scrollHeight-200&&catShown<catItems().length)catRender(true)});
+$('cabc').addEventListener('click',e=>{const b=e.target.closest('[data-l]');if(!b)return;const L=catItems(),c=b.dataset.l;const idx=L.findIndex(i=>{const x=(nm(i)[0]||'#').toUpperCase();return(/[A-Z]/.test(x)?x:'#')===c});while(catShown<=idx)catRender(true);document.getElementById('cl-'+c)?.scrollIntoView({block:'start'})});
+$('cq').oninput=()=>catRender();$('cm').onchange=()=>catRender();
+function openCat(){$('cat').hidden=false;$('tCat').classList.add('on');$('guide').hidden=true;$('tGuide').classList.remove('on');catRender();$('cq').focus()}
+$('tCat').onclick=()=>{if($('cat').hidden)openCat();else{$('cat').hidden=true;$('tCat').classList.remove('on')}};
+$('cx').onclick=()=>{$('cat').hidden=true;$('tCat').classList.remove('on')};
+addEventListener('keydown',e=>{if(/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName))return;if(e.code==='KeyC')$('tCat').click()});
+/* ---------- machine guide ---------- */
+const MDESC={
+'minecraft:crafting_table':'The 3×3 grid for ordinary shaped and shapeless crafting.',
+'minecraft:furnace':'Smelts ores, cooks food and bakes blocks one at a time with fuel.',
+'minecraft:blast_furnace':'A faster furnace for ores and metal gear only.',
+'minecraft:smoker':'A faster furnace for food only.',
+'minecraft:campfire':'Slowly cooks food placed on it, no fuel needed.',
+'minecraft:stonecutter':'Cuts one block into stairs, slabs, walls and other shapes with no waste.',
+'minecraft:smithing_table':'Upgrades gear with a template (like netherite) or applies armour trims.',
+'create:mechanical_press':'Create. Flattens items on a depot or belt below it (ingots into sheets), and with a basin it compacts items together.',
+'create:depot':'Create. A single-slot surface that holds an item while a press, deployer or spout works on it.',
+'create:basin':'Create. Holds items and fluids for a Mechanical Mixer or Press above it to mix or compact.',
+'create:mechanical_mixer':'Create. Stirs the contents of a basin below to mix ingredients and fluids; some recipes need a Blaze Burner under the basin.',
+'create:blaze_burner':'Create. Heats a basin (heated or superheated recipes) and can act as a fan catalyst.',
+'create:crushing_wheel':'Create. Two wheels spinning toward each other crush ores into crushed ore and bonus by-products.',
+'create:millstone':'Create. Grinds items into dust, flour or dyes; slower and simpler than crushing wheels.',
+'create:spout':'Create. Pours fluid into items below it, like filling bottles, buckets or trays.',
+'create:item_drain':'Create. Empties fluid out of items rolled across it.',
+'create:deployer':'Create. A mechanical hand that uses or applies an item on whatever is in front of it; the key step of sequenced assembly.',
+'create:mechanical_crafter':'Create. Linked crafters form a big crafting grid for recipes larger than 3×3.',
+'create:mechanical_saw':'Create. Cuts logs and other items passing under it.',
+'create:encased_fan':'Create. Blows air through a catalyst (water, soul fire and so on) to wash, haunt or otherwise process items in the air stream.',
+'create:sand_paper':'Create. Held item used by hand to polish items.',
+'farmersdelight:cutting_board':"Farmer's Delight. Cut ingredients on it with a knife or tool.",
+'farmersdelight:cooking_pot':"Farmer's Delight. Cooks meals over a heat source.",
+'tfmg:steel_chemical_vat':'TFMG. Multiblock chemical vat for reactions with electrodes, mixers and heat.',
+'tfmg:blast_furnace_output':'TFMG. Part of the industrial blast furnace multiblock that smelts ore with coke and hot air.',
+'tfmg:casting_basin':'TFMG. Casts molten metal into ingots or blocks.',
+'createbigcannons:basin_foundry_lid':'Create Big Cannons. Fits on a heated basin to melt metal for casting cannon parts.',
+'immersiveengineering:workbench':'Immersive Engineering. Engineer\'s workbench for blueprint crafting (molds, bullets, parts).',
+'tacz:gun_smith_table':'TaCZ. Builds guns, ammo and attachments from materials.',
+'northstar:electrolysis_machine':'Northstar. Splits fluids into gases with electricity.',
+'alloyed:forge':'Create: Alloyed. Forges alloys and metal parts.',
+'vinery:fermentation_barrel':'Vinery. Ferments juice into wine over time.'};
+let MIDX=null;
+function buildMachIdx(){
+  MIDX=new Map();
+  const add=(m,ti,ri)=>{let e=MIDX.get(m);if(!e){e={id:m,types:new Map(),ex:[],n:0};MIDX.set(m,e)}e.n++;e.types.set(ti,(e.types.get(ti)||0)+1);const o=D.recipes[ri][1][0];if(e.ex.length<12){const key=nm(o).toLowerCase().replace(/^(white|orange|magenta|light blue|light gray|yellow|lime|pink|gray|cyan|purple|blue|brown|green|red|black|oak|spruce|birch|jungle|acacia|dark oak|mangrove|cherry|bamboo|crimson|warped)\s+/,'');e.keys=e.keys||new Set();if(!e.keys.has(key)){e.keys.add(key);e.ex.push(o)}}};
+  D.recipes.forEach((r,ri)=>{for(const[m] of machsOf(r)){if(isTag(m))for(const x of D.tags[m]||[])add(x,r[0],ri);else add(m,r[0],ri)}});
+}
+function guideList(focus){
+  if(!MIDX)buildMachIdx();
+  const q=norm($('gq').value||'');
+  const list=[...MIDX.values()].filter(e=>!q||norm(nm(e.id)).includes(q)||norm(D.ids[e.id]).includes(q)).sort((a,b)=>b.n-a.n);
+  $('gl').innerHTML=list.map(e=>{
+    const d=MDESC[D.ids[e.id]]||(isMachPh(e.id)?'Built or placed in the world (a multiblock, fluid or catalyst), not crafted as one item.':'');
+    const types=[...e.types].sort((a,b)=>b[1]-a[1]).map(([t,c])=>`<span>${esc(typeName(D.types[t]))} · ${c}</span>`).join('');
+    const can=byOut[e.id]&&!isMachPh(e.id);
+    return `<div class="ge" id="g-${e.id}"><h5>${icon(e.id)}${esc(nm(e.id))}<small>${esc(modOf(e.id))} · ${e.n} recipe${e.n>1?'s':''}</small></h5>${d?`<p>${esc(d)}</p>`:`<p>Used for ${esc([...e.types.keys()].map(t=>typeName(D.types[t])).slice(0,3).join(', '))}.</p>`}<div class="ty2">${types}</div><div class="note" style="margin-top:4px">Makes, for example:</div><div class="ex">${e.ex.map(o=>`<button data-root="${o}">${esc(nm(o))}</button>`).join('')}</div>${can?`<div class="act"><button data-root="${e.id}">Show how to make it</button></div>`:''}</div>`}).join('')||'<p class="note">No machine matches.</p>';
+  $('gl').querySelectorAll('[data-root]').forEach(b=>b.onclick=()=>{setRoot(+b.dataset.root);$('guide').hidden=true;$('tGuide').classList.remove('on')});
+  if(focus!=null){const el=document.getElementById('g-'+focus);if(el){el.classList.add('hl');el.scrollIntoView({block:'start'})}}
+}
+function openGuide(id){$('cat').hidden=true;$('tCat').classList.remove('on');$('guide').hidden=false;$('tGuide').classList.add('on');if(id!=null)$('gq').value='';guideList(id)}
+$('tGuide').onclick=()=>{if($('guide').hidden)openGuide();else{$('guide').hidden=true;$('tGuide').classList.remove('on')}};
+$('gx').onclick=()=>{$('guide').hidden=true;$('tGuide').classList.remove('on')};
+$('gq').oninput=()=>guideList();
+addEventListener('keydown',e=>{if(/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName))return;if(e.code==='KeyG')$('tGuide').click()});
+/* ---------- control ---------- */
+function regrow(keepCam){
+  RC.clear();
+  if(!cost||regrow.dirty){computeCosts();regrow.dirty=false}
+  grow();build();
+  const prev=sel&&sel.id;sel=null;
+  const n=nodes.find(x=>x.id===prev)||nodes[0];
+  if(!keepCam)startView();select(n,true);
+  const L=Object.keys(raws).length,D2=Math.max(...nodes.map(n=>n.depth));
+  $('title').textContent=`${nm(S.root)} × ${S.amt} — ${nodes.length} blocks · ${L} raw · ${D2+1} levels`;
+  $('cnt').textContent=`${nodes.length} blocks`;
+  const rows=Object.entries(raws).map(([k,v])=>[+k,v]).filter(r=>!isFluid(r[0])).sort((a,b)=>b[1]-a[1]).slice(0,9);
+  $('hot').innerHTML=rows.map(([i,v])=>`<button data-i="${i}" title="${esc(nm(i))}: ${esc(qty(i,v))}">${icon(i)}<i>${fmt(v)}</i></button>`).join('');
+  $('hot').querySelectorAll('button').forEach(b=>b.onclick=()=>{const k=nodes.find(x=>x.id===+b.dataset.i);if(k){select(k);focus(k)}else setTab('totals')});
+  snap();
+}
+function setRoot(id){if(TABS[TI]){TABS[TI].anc=[];TABS[TI].pick={}}TABANC=new Set();TABPICK=new Map();S.root=id;$('q').value=nm(id);regrow(false);if(TABS[TI]){TABS[TI].root=id;TABS[TI].amt=S.amt;renderTabs()}}
+/* ---------- tree tabs: right-click any block to open its own tree in a new tab ---------- */
+let TABS=[],TI=0;
+function isUnder(n,top){for(let a=n;a;a=a.parent)if(a===top)return true;return false}
+function tabSave(){const t=TABS[TI];if(t){t.root=S.root;t.amt=S.amt;t.v={x:V.x,y:V.y,k:V.k}}}
+function renderTabs(){
+  const el=$('ttabs'),many=TABS.length>1;el.hidden=!many;$('view').classList.toggle('hastabs',many);if(!many){el.innerHTML='';return}
+  el.innerHTML=TABS.map((t,i)=>`<div class="tt${i===TI?' on':''}" data-ti="${i}" title="${esc(qty(t.root,t.amt)+' '+nm(t.root))}">${icon(t.root)}<span>${esc(nm(t.root))}${t.amt>1?' ×'+fmt(t.amt):''}</span><i data-tx="${i}" title="Close tab">✕</i></div>`).join('');
+  el.querySelectorAll('[data-ti]').forEach(d=>d.onclick=e=>{if(e.target.dataset.tx!=null){closeTab(+e.target.dataset.tx);return}if(+d.dataset.ti!==TI)goTab(+d.dataset.ti)});
+  el.querySelectorAll('[data-ti]').forEach(d=>d.onauxclick=e=>{if(e.button===1)closeTab(+d.dataset.ti)});
+  el.querySelector('.tt.on')?.scrollIntoView({block:'nearest',inline:'nearest'});
+}
+function tabApply(t){TABANC=new Set(t.anc||[]);TABPICK=new Map(Object.entries(t.pick||{}).map(([k,v])=>[+k,v]))}
+function openTab(id,amt,node){
+  if(!TABS.length)TABS=[{root:S.root,amt:S.amt,anc:[...TABANC],pick:Object.fromEntries(TABPICK)}];
+  const t={root:id,amt,anc:[...TABANC],pick:{}};
+  if(node){for(let a=node.parent;a;a=a.parent)t.anc.push(a.id);
+    const walk=n=>{if(n.ri!=null&&t.pick[n.id]==null)t.pick[n.id]=n.ri;n.kids.forEach(k=>{if(!k.mach)walk(k)})};walk(node);
+    // items folded here but drawn in full elsewhere in the old tree: copy their recipe from that spot
+    const drawn=new Map();nodes.forEach(n=>{if(n.ri!=null&&!drawn.has(n.id)&&n.kind!=='rep')drawn.set(n.id,n.ri)});
+    let more=true;while(more){more=false;for(const[k,ri] of drawn)if(t.pick[k]==null&&nodes.some(n=>n.id===k&&isUnder(n,node))){t.pick[k]=ri;more=true}}}
+  tabSave();TABS.push(t);tabApply(t);TI=TABS.length-1;$('tip').style.display='none';
+  S.amt=amt;$('amt').value=amt;S.root=id;$('q').value=nm(id);regrow(false);renderTabs();snap();
+}
+function goTab(i,noSave){
+  if(!noSave)tabSave();TI=i;const t=TABS[i];tabApply(t);
+  S.amt=t.amt;$('amt').value=t.amt;S.root=t.root;$('q').value=nm(t.root);
+  if(t.v){regrow(true);goTo(t.v.x,t.v.y,t.v.k,true)}else regrow(false);
+  renderTabs();snap();
+}
+function closeTab(i){
+  if(TABS.length<2)return;
+  const wasCur=i===TI;if(!wasCur)tabSave();
+  TABS.splice(i,1);
+  if(i<TI||TI>=TABS.length)TI=Math.max(0,TI-(i<TI||TI>=TABS.length?1:0));
+  if(wasCur)goTab(Math.min(TI,TABS.length-1),true);else{renderTabs();snap()}
+}
+function snap(){hot?.snapshot(()=>({tabs:TABS.length>1?TABS.map(t=>[D.ids[t.root],t.amt,(t.anc||[]).map(i=>D.ids[i]),Object.entries(t.pick||{}).map(([k,v])=>[D.ids[k],v])]):null,ti:TI,root:D.ids[S.root],amt:S.amt,mach:S.mach,layout:S.layout,rep:S.rep,whole:S.whole,rcost:S.rcost,depth:S.depth,pick:Object.fromEntries(Object.entries(S.pick).map(([k,v])=>[D.ids[k],v])),tab,bm:[...BM].map(([i,r])=>[D.ids[i],r]),machRec:S.machRec,machOpen:[...S.machOpen].map(i=>D.ids[i]),machOff:[...S.machOff].map(i=>D.ids[i]),raw:[...S.raw].map(i=>D.ids[i]),expand:[...S.expand].map(i=>D.ids[i])}))}
+$('amt').onchange=()=>{S.amt=Math.max(1,+$('amt').value||1);regrow(true);if(TABS[TI]){TABS[TI].amt=S.amt;renderTabs()}};
+$('layout').onchange=()=>{S.layout=$('layout').value;regrow(false)};
+$('rep').onchange=()=>{S.rep=$('rep').checked;regrow(false)};
+$('mach').onchange=()=>{S.mach=$('mach').checked;regrow(false)};
+$('whole').onchange=()=>{S.whole=$('whole').checked;regrow(true)};
+$('rcost').onchange=()=>{S.rcost=$('rcost').checked;RC.clear();draw();panel();snap()};
+$('depth').oninput=()=>{$('depthv').textContent=+$('depth').value>=30?'all':$('depth').value};
+$('depth').onchange=()=>{S.depth=+$('depth').value>=30?99:+$('depth').value;regrow(false)};
+
+/* search */
+let names=[],sugI=0,sugL=[];const norm=x=>x.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+const Q=$('q'),SG=$('sug');
+function suggest(){
+  const t=norm(Q.value);if(!t){SG.style.display='none';return}
+  const words=t.split(' ');const a=[],b=[],c=[];
+  const d=[];
+  for(const[i,l,k] of names){
+    const inName=words.every(w=>l.includes(w));
+    if(!inName&&!words.every(w=>l.includes(w)||k.includes(w)))continue;
+    const ws=' '+l+' ';
+    if(!inName)d.push(i);else if(l.startsWith(t))a.push(i);else if(words.every(w=>ws.includes(' '+w)))b.push(i);else c.push(i);
+    if(a.length>40)break;
+  }
+  sugL=[...a,...b,...c,...d].slice(0,40);sugI=0;
+  SG.innerHTML=sugL.map((i,k)=>`<div data-i="${i}" class="${k===0?'on':''}">${icon(i)}<span>${esc(nm(i))}</span><small>${D.unobSet.has(i)?'<b style="color:#ff8aa8">can\'t get</b> · ':''}${esc(modOf(i))}</small></div>`).join('')||'<div class="note">No item with that name makes anything.</div>';
+  SG.style.display='block';
+  SG.querySelectorAll('[data-i]').forEach(d=>d.onmousedown=e=>{e.preventDefault();SG.style.display='none';setRoot(+d.dataset.i);Q.blur()});
+}
+Q.addEventListener('input',suggest);Q.addEventListener('focus',()=>{Q.select();suggest()});Q.addEventListener('blur',()=>setTimeout(()=>SG.style.display='none',120));
+Q.addEventListener('keydown',e=>{
+  const it=[...SG.querySelectorAll('[data-i]')];
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();sugI=(sugI+(e.key==='ArrowDown'?1:-1)+it.length)%Math.max(it.length,1);it.forEach((d,k)=>d.classList.toggle('on',k===sugI));it[sugI]?.scrollIntoView({block:'nearest'})}
+  if(e.key==='Enter'&&sugL.length){SG.style.display='none';setRoot(sugL[sugI]);Q.blur()}
+  if(e.key==='Escape'){SG.style.display='none';Q.blur()}
+});
+
+/* ---------- boot ---------- */
+const T0=performance.now();
+async function load(){
+  const res=await fetch('recipes.json');const rd=res.body?.getReader();let got=0;const parts=[];
+  if(rd){for(;;){const{done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;$('load').textContent=`Loading recipes… ${(got/1048576).toFixed(1)} MB`}}
+  const txt=rd?new TextDecoder().decode(await new Blob(parts).arrayBuffer()):await res.text();
+  return JSON.parse(txt);
+}
+function loadAtlas(){return new Promise(ok=>{const img=new Image();img.onload=()=>ok(img);img.onerror=()=>ok(null);img.src='atlas.webp'})}
+Promise.all([load(),loadAtlas()]).then(([d,img])=>{
+  D=d;byOut=[];D.idIx=new Map(D.ids.map((k,i)=>[k,i]));D.guessedSet=new Set(D.guessed||[]);D.hv=D.hv||{};D.rawSet=new Set(D.raw||[]);D.unobSet=new Set(D.unob||[]);D.def=D.def||{};D.src=D.src||{};
+  D.recipes.forEach((r,ri)=>{for(let k=0;k<r[1].length;k+=2){const o=r[1][k];(byOut[o]=byOut[o]||[]).push(ri)}});
+  for(const[t,m] of Object.entries(D.tags))for(const x of m)(tagsOf[x]=tagsOf[x]||new Set()).add(+t);
+  if(img){atlasW=img.width;atlasH=img.height;ATL=img}
+  initMach();
+  // raw-marked items that still have a genuine crafting-table recipe (Oak Log -> Oak Wood, Moss + Cobble -> Mossy Cobblestone) get traced, not stopped.
+  // A recipe doesn't count if it only unpacks something made from the item itself (storage blocks, slabs back to blocks).
+  { const CR=new Set(['minecraft:crafting_shaped','minecraft:crafting_shapeless','hbm:crafting_shaped','hbm:crafting_shapeless'].map(t=>D.types.indexOf(t)).filter(x=>x>=0));
+    const mem=x=>isTag(x)?(D.tags[x]||[]).slice(0,50):[x];
+    const insOf=r=>{const a=[];for(let k=0;k<r[2].length;k+=2)if(r[2][k+1]>0)a.push(r[2][k]);return a};
+    for(const i of [...D.rawSet]){
+      if(RAW0.includes(D.ids[i]))continue;
+      const ok=(byOut[i]||[]).some(ri=>{const r=D.recipes[ri];if(!CR.has(r[0]))return false;const I=insOf(r);if(!I.length)return false;
+        return I.every(x=>mem(x).every(m=>m!==i&&!(byOut[m]||[]).some(rj=>insOf(D.recipes[rj]).some(y=>mem(y).includes(i)))))});
+      if(ok)D.rawSet.delete(i);
+    } }
+  names=[];for(let i=0;i<D.ids.length;i++)if(byOut[i]&&!isTag(i))names.push([i,norm(nm(i)),norm(D.ids[i])]);
+  names.sort((a,b)=>a[1].length-b[1].length);
+  { const minT=2600,el=$('splash'),wait=Math.max(0,minT-(performance.now()-T0));$('load').textContent='Ready';
+    setTimeout(()=>{el.classList.add('out');setTimeout(()=>el.remove(),500)},wait); }
+  const boot=s=>{
+    s=s||{};const idx=k=>D.ids.indexOf(k);
+    S.root=idx(s.root)>=0?idx(s.root):idx('createbb:blue_meth');if(S.root<0)S.root=names[0][0];
+    S.amt=s.amt||1;S.mach=s.mach??true;$('mach').checked=S.mach;S.layout=s.layout==='lr'?'lr':'td';S.rep=s.rep??true;S.whole=s.whole??true;S.rcost=!!s.rcost;$('rcost').checked=S.rcost;S.depth=s.depth||99;
+    for(const[k,v] of Object.entries(s.pick||{})){const i=idx(k);if(i>=0)S.pick[i]=v}
+    S.machRec=false;bmLoad(s.bm);for(const k of s.machOff||[]){const i=idx(k);if(i>=0)S.machOff.add(i)}for(const k of s.raw||[]){const i=idx(k);if(i>=0)S.raw.add(i)}for(const k of s.expand||[]){const i=idx(k);if(i>=0)S.expand.add(i)}
+    $('amt').value=S.amt;$('layout').value=S.layout;$('rep').checked=S.rep;$('whole').checked=S.whole;$('depth').value=Math.min(30,S.depth);$('depthv').textContent=S.depth>=30?'all':S.depth;
+    if(Array.isArray(s.tabs)){TABS=s.tabs.map(([k,a,an,pk])=>({root:idx(k),amt:a||1,anc:(an||[]).map(idx).filter(i=>i>=0),pick:Object.fromEntries((pk||[]).map(([x,v])=>[idx(x),v]).filter(([i])=>i>=0))})).filter(t=>t.root>=0&&byOut[t.root]);TI=Math.min(Math.max(0,s.ti|0),TABS.length-1);if(TABS[TI]){S.root=TABS[TI].root;S.amt=TABS[TI].amt;$('amt').value=S.amt;tabApply(TABS[TI])}}
+    if(!TABS.length){TABS=[{root:S.root,amt:S.amt}];TI=0}
+    Q.value=nm(S.root);regrow(false);renderTabs();if(s.tab)setTab(s.tab);
+  };
+  hot?.ready?hot.ready(boot):boot(hot?.data);
+}).catch(e=>{$('load').textContent='Could not load the recipe data. Reload the page to try again.';$('load').style.color='#ff8a8a';console.error(e)});
+}
+</script>
+</body>
+</html>
