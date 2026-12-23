@@ -339,7 +339,13 @@ const GEAR=/(sword|_axe|pickaxe|shovel|_hoe|helmet|chestplate|leggings|boots|_ar
 const tagW=x=>{const k=D.ids[x];return cost[x]+(byOut[x]&&!isRawSet(x)||k.startsWith('minecraft:')?0:12)+(k.includes('flowing_')?10:0)};
 function tagCost(t){const m=D.tags[t]||[];if(!m.length)return 4;let b=Infinity;for(const x of m){const w=tagW(x);if(w<b)b=w}return b}
 const cOf=i=>isTag(i)?tagCost(i):cost[i];
+// Items that only have recipes like "any wool + cyan dye -> Cyan Wool", where the group contains the item itself.
+// Those recipes work with any OTHER member of the group, so only for these items the group is read without the item.
+const relaxed=new Set();
+const ownTag=(t,o)=>isTag(t)&&!!tagsOf[o]&&tagsOf[o].has(t);
+function tagCostEx(t,o){let b=Infinity;for(const x of D.tags[t]||[]){if(x===o)continue;const w=tagW(x);if(w<b)b=w}return b}
 function computeCosts(){
+  relaxed.clear();
   memo.clear();const n=D.ids.length;cost=new Float64Array(n).fill(Infinity);rcost=new Float64Array(D.recipes.length).fill(Infinity);
   // simplest-route scoring: raw materials are (nearly) free, unobtainable is impossible, unknown sources are costly
   // how easy a raw item is to get: mined/farmed/mob drops are cheap, chest-loot only is costly, no known source is worst.
@@ -363,17 +369,18 @@ function computeCosts(){
     // swapping one mod's copy of an item for another's (same name, 1 in 1 out) is not a real way to make it
     if(r[2].length===2&&!isTag(r[2][0])&&nm(r[2][0])===nm(r[1][0]))x+=20;
     return 1+x*0.15});
-  for(let round=0;round<4;round++){
+  for(let round=0;round<5;round++){
   for(let pass=0;pass<60;pass++){
     let ch=false;
     for(let ri=0;ri<D.recipes.length;ri++){
       const r=D.recipes[ri],o=r[1][0];
-      let c=rk[ri];for(let k=0;k<r[2].length;k+=2){const y=r[2][k];if(y===o||(isTag(y)&&tagsOf[o]&&tagsOf[o].has(y))){c=Infinity;break}c+=r[2][k+1]<0?cOf(y)*0.3:cOf(y);if(c===Infinity)break}
+      let c=rk[ri];for(let k=0;k<r[2].length;k+=2){const y=r[2][k];const own=y!==o&&ownTag(y,o);if(y===o||(own&&!relaxed.has(o))){c=Infinity;break}const w=own?tagCostEx(y,o):cOf(y);c+=r[2][k+1]<0?w*0.3:w;if(c===Infinity)break}
       rcost[ri]=c;
       for(let q=0;q<r[1].length;q+=2){const oo=r[1][q];if(!byOut[oo]||isRawSet(oo))continue;const cc=q?c+0.5:c;if(cc<cost[oo]-1e-9){cost[oo]=cc;ch=true}}
     }
     if(!ch)break;
   }
+  if(round===0){let any=false;for(let i=0;i<n;i++)if(!isTag(i)&&cost[i]===Infinity&&byOut[i]&&!isRawSet(i)){relaxed.add(i);any=true}if(any)continue}
   let fixed=0;for(let i=0;i<n;i++)if(!isTag(i)&&cost[i]===Infinity){cost[i]=base(i)+2;stuck.add(i);fixed++}
   if(!fixed)break;
   }
@@ -388,7 +395,15 @@ function ranked(id){
   const sc=(byOut[id]||[]).slice().sort((a,b)=>(rcost[a]-rcost[b])||(b===df)-(a===df)||rank(D.types[D.recipes[a][0]])-rank(D.types[D.recipes[b][0]]));
   memo.set(id,sc);return sc;
 }
-function usesAnc(ri,anc,id){const r=D.recipes[ri][2];for(let k=0;k<r.length;k+=2){const t=r[k];if(isTag(t)&&tagsOf[id]&&tagsOf[id].has(t))return true;const y=resolve(t);if(y===id||anc.has(y))return true}return false}
+function usesAnc(ri,anc,id){const r=D.recipes[ri][2];for(let k=0;k<r.length;k+=2){const t=r[k];if(ownTag(t,id)&&!relaxed.has(id))return true;const y=resolveFor(t,id,anc);if(y===id||anc.has(y))return true}return false}
+// the member of group t to use when making item id: never id itself, nor anything further up the branch
+function resolveFor(t,id,anc){
+  if(!relaxed.has(id)||!ownTag(t,id))return resolve(t);
+  const ok=x=>x!==id&&!(anc&&anc.has(x));
+  if(S.tagPick[t]!=null&&(D.tags[t]||[]).includes(S.tagPick[t])&&ok(S.tagPick[t]))return S.tagPick[t];
+  // only members that are easier to get than id itself, so variants never trace back through each other
+  return bestMember(t,x=>ok(x)&&cost[x]<cost[id])??id;
+}
 function choose(id,anc){
   const rs=ranked(id);if(!rs.length||isRawSet(id))return{none:true};
   const tp=TABPICK.get(id);if(tp!=null&&(byOut[id]||[]).includes(tp)&&!usesAnc(tp,anc,id))return{ri:tp};
@@ -406,9 +421,13 @@ function resolve(i){
   if(D.ids[i].startsWith('alt:fan/'))return m[0];
   // default member = the easiest one to get (plain Cobblestone beats Mossy Cobblestone); ties go to vanilla, then oak, then the shortest id
   // the group's plain member (#c:stones -> Stone, #c:cobblestones -> Cobblestone) gets a head start
+  return bestMember(i)??m[0];
+}
+function bestMember(i,ok){
+  const m=D.tags[i]||[];
   const seg=D.ids[i].split(/[:\/]/).pop(),plain=[seg,seg.replace(/es$/,''),seg.replace(/s$/,'')];
-  let best=m[0],bs=Infinity;
-  for(const x of m){const k=D.ids[x],path=k.split(':').pop();const c=cost?cost[x]:0;
+  let best=null,bs=Infinity;
+  for(const x of m){if(ok&&!ok(x))continue;const k=D.ids[x],path=k.split(':').pop();const c=cost?cost[x]:0;
     const sc=(Number.isFinite(c)?c:50)+(k.startsWith('minecraft:')?0:2)+(/:oak_/.test(k)?-0.3:0)+(plain.includes(path)?-2:0)+path.length*0.01;if(sc<bs){bs=sc;best=x}}
   return best;
 }
@@ -418,8 +437,8 @@ function outCount(r,id){for(let k=0;k<r[1].length;k+=2)if(r[1][k]===id)return r[
 const CAP=2500;let nodes=[],raws={},steps=0;
 function grow(){
   nodes=[];const seen=new Set();
-  const rec=(src,need,anc,depth,parent)=>{
-    const id=resolve(src);
+  const rec=(src,need,anc,depth,parent,as)=>{
+    const id=as??resolve(src);
     const n={id,src,need,depth,parent,kids:[],i:nodes.length};nodes.push(n);
     if(src!==id)n.tag=src;if(D.unobSet.has(id))n.unob=true;
     if(anc.has(id)){n.kind='loop';return n}
@@ -432,7 +451,7 @@ function grow(){
     seen.add(id);
     if(depth>=S.depth||nodes.length>CAP){n.kind='cut';return n}
     const a=new Set(anc);a.add(id);
-    for(let k=0;k<r[2].length;k+=2){const c2=r[2][k+1];if(c2<0){if(S.mach){const tr=resolve(r[2][k]);pending.push([r[2][k],tr,-c2,a,depth+1,n,true])}continue}n.kids.push(rec(r[2][k],c2*n.crafts,a,depth+1,n))}
+    for(let k=0;k<r[2].length;k+=2){const c2=r[2][k+1];if(c2<0){if(S.mach){const tr=resolveFor(r[2][k],id,a);pending.push([r[2][k],tr,-c2,a,depth+1,n,true])}continue}n.kids.push(rec(r[2][k],c2*n.crafts,a,depth+1,n,resolveFor(r[2][k],id,a)))}
     if(S.mach)for(const[m,c] of machsOf(r)){if(S.machOff.has(m))continue;const mr=resolve(m);if(mr===id||a.has(mr))continue;pending.push([m,mr,c,a,depth+1,n])}
     return n;
   };
@@ -447,18 +466,19 @@ function grow(){
   }
   // full totals, independent of folding / depth
   raws={};steps=0;let visits=0;const stepTypes={};
-  const tot=(src,need,anc)=>{
+  const lost=grow.lost=new Map(),miss=(id,q)=>lost.set(id,(lost.get(id)||0)+q);
+  const tot=(src,need,anc,as)=>{
     if(++visits>400000)return;
-    const id=resolve(src);
-    if(anc.has(id))return;
+    const id=as??resolve(src);
+    if(anc.has(id)){miss(id,need);return}
     const c=choose(id,anc);
     if(c.none){raws[id]=(raws[id]||0)+need;return}
-    if(c.loop)return;
+    if(c.loop){miss(id,need);return}
     const r=D.recipes[c.ri],oc=outCount(r,id),cr=S.whole?Math.ceil(need/oc-1e-9):need/oc;
     for(const[m] of machsOf(r))allM.add(m);
     steps++;stepTypes[r[0]]=(stepTypes[r[0]]||0)+cr;if(S.mach)for(const[m,c] of machsOf(r))if(!S.machOff.has(m)&&resolve(m)!==id)machs.set(m,Math.max(machs.get(m)||0,c));
     anc.add(id);
-    for(let k=0;k<r[2].length;k+=2){const q=r[2][k+1];if(q<0){if(S.mach)machs.set(r[2][k],Math.max(machs.get(r[2][k])||0,-q));continue}tot(r[2][k],q*cr,anc)}
+    for(let k=0;k<r[2].length;k+=2){const q=r[2][k+1];if(q<0){if(S.mach)machs.set(r[2][k],Math.max(machs.get(r[2][k])||0,-q));continue}tot(r[2][k],q*cr,anc,resolveFor(r[2][k],id,anc))}
     anc.delete(id);
   };
   const machs=new Map(),allM=new Set();
@@ -680,7 +700,7 @@ function ins(r){const o=[];for(let k=0;k<r[2].length;k+=2)o.push([r[2][k],r[2][k
 function outs(r){const o=[];for(let k=0;k<r[1].length;k+=2)o.push([r[1][k],r[1][k+1]]);return o}
 function sizeWith(id,ri,need){
   const old=S.pick[id],oldT=TABPICK.get(id);TABPICK.delete(id);S.pick[id]=ri;let steps=0,v=0;const rawK=new Set();
-  const go=(src,q,anc)=>{if(++v>60000)return;const i=resolve(src);if(anc.has(i))return;const c=choose(i,anc);if(c.none){rawK.add(i);return}if(c.loop)return;const r=D.recipes[c.ri],oc=outCount(r,i),cr=S.whole?Math.ceil(q/oc-1e-9):q/oc;steps++;anc.add(i);for(let k=0;k<r[2].length;k+=2){const x=r[2][k+1];if(x<0)continue;go(r[2][k],x*cr,anc)}anc.delete(i)};
+  const go=(src,q,anc,as)=>{if(++v>60000)return;const i=as??resolve(src);if(anc.has(i))return;const c=choose(i,anc);if(c.none){rawK.add(i);return}if(c.loop)return;const r=D.recipes[c.ri],oc=outCount(r,i),cr=S.whole?Math.ceil(q/oc-1e-9):q/oc;steps++;anc.add(i);for(let k=0;k<r[2].length;k+=2){const x=r[2][k+1];if(x<0)continue;go(r[2][k],x*cr,anc,resolveFor(r[2][k],i,anc))}anc.delete(i)};
   const anc=new Set();go(id,need,anc);
   if(old==null)delete S.pick[id];else S.pick[id]=old;if(oldT!=null)TABPICK.set(id,oldT);
   return[steps,rawK.size,v>60000];
@@ -689,14 +709,18 @@ function sizeWith(id,ri,need){
 const RC=new Map();
 function rawCost(n,qty_,whole){
   const key=n.id+'|'+qty_+'|'+whole+'|'+(n.parent?n.parent.id:'');if(RC.has(key))return RC.get(key);
-  const out={};let v=0,trunc=false;const anc=new Set(TABANC);for(let a=n.parent;a;a=a.parent)anc.add(a.id);
-  const go=(src,q)=>{if(++v>200000){trunc=true;return}const i=resolve(src);if(anc.has(i))return;const c=choose(i,anc);
-    if(c.none){out[i]=(out[i]||0)+q;return}if(c.loop)return;
+  const out={},lost={};let v=0,trunc=false;const anc=new Set(TABANC);for(let a=n.parent;a;a=a.parent)anc.add(a.id);
+  const go=(src,q,as)=>{if(++v>200000){trunc=true;return}const i=as??resolve(src);if(anc.has(i)){lost[i]=(lost[i]||0)+q;return}const c=choose(i,anc);
+    if(c.none){out[i]=(out[i]||0)+q;return}if(c.loop){lost[i]=(lost[i]||0)+q;return}
     const r=D.recipes[c.ri],oc=outCount(r,i),cr=whole?Math.ceil(q/oc-1e-9):q/oc;anc.add(i);
-    for(let k=0;k<r[2].length;k+=2){const qq=r[2][k+1];if(qq>0)go(r[2][k],qq*cr)}anc.delete(i)};
+    for(let k=0;k<r[2].length;k+=2){const qq=r[2][k+1];if(qq>0)go(r[2][k],qq*cr,resolveFor(r[2][k],i,anc))}anc.delete(i)};
   go(n.id,qty_);
   const rows=Object.entries(out).map(([k,x])=>[+k,x]).sort((a,b)=>(isFluid(a[0])-isFluid(b[0]))||b[1]-a[1]);
-  const res={rows,trunc};if(RC.size>3000)RC.clear();RC.set(key,res);return res;
+  const res={rows,trunc,lost:Object.entries(lost).map(([k,x])=>[+k,x])};if(RC.size>3000)RC.clear();RC.set(key,res);return res;
+}
+function lostHTML(list){
+  if(!list.length)return '';
+  return `<div class="how" style="border-color:var(--loop);background:#2a191d"><b>Not counted above:</b> ${list.slice(0,8).map(([i,x])=>`<b>${esc(qty(i,x))} ${esc(nm(i))}</b>`).join(', ')}${list.length>8?` and ${list.length-8} more`:''}. Making ${list.length>1?'these':'this'} needs something further up the same branch, so the tree stops there. Plan to have ${list.length>1?'them':'it'} already.</div>`;
 }
 function rawCostHTML(n){
   if(!S.rcost||n.mach||n.kind==='raw'||n.ri==null)return '';
@@ -707,6 +731,7 @@ function rawCostHTML(n){
   return `<h4>Raw cost <small style="font-weight:400;color:var(--mute)">· everything it breaks down to</small></h4>
   <div class="note" style="margin-bottom:4px">For ${esc(qty(n.id,need))}: ${fmt(items)} raw items${a.rows.some(([i])=>isFluid(i))?' plus fluids':''}. </div><div class="ln" style="cursor:default;color:var(--mute);font-size:11px"><span class="n"></span><span class="q" style="color:var(--mute)">${S.whole?'whole crafts':'exact'}</span><span class="q" style="color:var(--mute);min-width:62px;text-align:right">per 1, exact</span></div>
   ${a.rows.map(([i,x])=>`<div class="ln" data-ri="${i}" style="cursor:pointer">${icon(i)}<span class="n">${esc(nm(i))}</span><span class="q">${esc(qty(i,x))}</span><span class="q" style="color:var(--mute);min-width:62px;text-align:right">${per.has(i)?esc(qty(i,per.get(i)))+' ea':''}</span></div>`).join('')}
+  ${lostHTML(a.lost)}
   ${a.trunc?'<p class="note">This one is huge, so the count stopped early.</p>':''}`;
 }
 function recList(n,max){
@@ -738,7 +763,7 @@ function panel(){
     if(n.ri!=null&&n.kind!=='raw')h+=howTo(n);
     h+=rawCostHTML(n);
     {const rs=ranked(n.id);if(rs.length&&n.kind!=='rep'&&n.kind!=='raw'&&!n.mach)h+=`<h4>Recipes that make it (${rs.length}) · pick one</h4>`+recList(n,8)}
-    if(n.tag){const m=D.tags[n.tag]||[];h+=`<h4>${D.ids[n.tag].startsWith('alt:')?'Any one of these':esc(nm(n.tag))} (${m.length}) · pick which one to use</h4>${(D.guessedSet||new Set()).has(n.tag)?'<p class="note">No file in the pack lists this group\'s members, so they\'re guessed from item names.</p>':''}<select id="tagSel" style="width:100%">${m.map(x=>`<option value="${x}"${x===n.id?' selected':''}>${esc(nm(x))}</option>`).join('')}</select>`}
+    if(n.tag){const m=(D.tags[n.tag]||[]).filter(x=>!(n.parent&&x===n.parent.id));h+=`<h4>${D.ids[n.tag].startsWith('alt:')?'Any one of these':esc(nm(n.tag))} (${m.length}) · pick which one to use</h4>${(D.guessedSet||new Set()).has(n.tag)?'<p class="note">No file in the pack lists this group\'s members, so they\'re guessed from item names.</p>':''}<select id="tagSel" style="width:100%">${m.map(x=>`<option value="${x}"${x===n.id?' selected':''}>${esc(nm(x))}</option>`).join('')}</select>`}
     if(kind)h+=`<p class="note">${kind}</p>`;
     if(n.unob)h+=`<p class="note" style="color:#ff8aa8">Players can't obtain this on the server: nothing makes it after the pack's KubeJS changes, or every recipe needs something that can't be obtained.</p>`;
     if(n.kind==='raw'||!(byOut[n.id]||[]).length){
@@ -806,6 +831,7 @@ function panel(){
     P.innerHTML=`<div class="hd">${icon(S.root)}<div><b>${esc(qty(S.root,S.amt))} ${esc(nm(S.root))}</b><code>${rows.length} raw materials · ${steps} craft steps</code></div></div>
     ${nodes.some(n=>n.unob)?`<p class="note" style="color:#ff8aa8">This tree includes items players can't obtain on the server (pink dashed outline). Try another recipe for those branches.</p>`:''}
     <h4>Raw materials per batch</h4>${rows.map(([i,v])=>`<div class="bar"><div class="r">${icon(i)}<span class="n">${esc(nm(i))}</span><b>${esc(qty(i,v))}</b></div><i><u style="width:${Math.max(2,v/(isFluid(i)?mf:mx)*100)}%;${isFluid(i)?'background:var(--fluid)':''}"></u></i></div>`).join('')}
+    ${lostHTML([...grow.lost])}
     <h4>Machines needed</h4>${(grow.machs||[]).map(i=>`<div class="ln">${icon(i)}<span class="n">${esc(nm(i))}</span><span class="q">${fmt(grow.machN.get(i)||1)}×</span></div>`).join('')||'<p class="note">Turn on Machines above to list them.</p>'}
     ${false?`<h4>Raw materials for the machines</h4>`+Object.entries(grow.machRaw).map(([k,v])=>[+k,v]).sort((a,b)=>(isFluid(a[0])-isFluid(b[0]))||b[1]-a[1]).map(([i,v])=>`<div class="ln">${icon(i)}<span class="n">${esc(nm(i))}</span><span class="q">${esc(qty(i,v))}</span></div>`).join(''):''}
     <h4>Machine runs</h4>${st.map(([t,c])=>`<div class="ln"><span class="n">${esc(typeName(D.types[t]))}</span><span class="q">${fmt(c)}</span></div>`).join('')}
@@ -880,7 +906,8 @@ function toolHow(t,kept,q){
 function howTo(n){
   if(n.ri==null)return '';
   const r=D.recipes[n.ri],t=D.types[r[0]],out=n.id,oc=outCount(r,out),runs=n.crafts||1;
-  const q=(i,c)=>{const r_=isTag(i)?resolve(i):i,more=isTag(i)&&(D.tags[i]||[]).length>1;return `<b>${esc(qty(i,Math.abs(c)))} ${esc(nm(r_))}</b>${more?' (or similar)':''}`};
+  const up=new Set();for(let a=n.parent;a;a=a.parent)up.add(a.id);
+  const q=(i,c)=>{const r_=isTag(i)?resolveFor(i,out,up):i,more=isTag(i)&&(D.tags[i]||[]).length>1;return `<b>${esc(qty(i,Math.abs(c)))} ${esc(nm(r_))}</b>${more?' (or similar)':''}`};
   const all=ins(r),items=all.filter(([i])=>!isFluid(i)),fluids=all.filter(([i])=>isFluid(i)),kept=all.filter(([,c])=>c<0),used=all.filter(([,c])=>c>=0);
   const q2=(i,c)=>q(i,c);
   const list=a=>a.map(([i,c])=>q(i,c)).join(', ').replace(/, ([^,]*)$/,' and $1')||'the ingredients';
@@ -1210,6 +1237,11 @@ function loadAtlas(){return new Promise(ok=>{const img=new Image();img.onload=()
 Promise.all([load(),loadAtlas()]).then(([d,img])=>{
   D=d;byOut=[];D.idIx=new Map(D.ids.map((k,i)=>[k,i]));D.guessedSet=new Set(D.guessed||[]);D.hv=D.hv||{};D.rawSet=new Set(D.raw||[]);D.unobSet=new Set(D.unob||[]);D.def=D.def||{};D.src=D.src||{};
   D.recipes.forEach((r,ri)=>{for(let k=0;k<r[1].length;k+=2){const o=r[1][k];(byOut[o]=byOut[o]||[]).push(ri)}});
+  // a group can list other groups ("iron nuggets or zinc nuggets"): swap those for the items inside them
+  { const flat=(t,seen)=>{const o=[];for(const x of D.tags[t]||[]){if(D.tags[x]){if(!seen.has(x)){seen.add(x);o.push(...flat(x,seen))}}else o.push(x)}return o};
+    const nested=Object.keys(D.tags).filter(t=>D.tags[t].some(x=>D.tags[x])).map(t=>[t,[...new Set(flat(t,new Set([+t])))]]);
+    for(const[t,m] of nested)if(m.length)D.tags[t]=m;
+    D.nestedN=nested.length; }
   for(const[t,m] of Object.entries(D.tags))for(const x of m)(tagsOf[x]=tagsOf[x]||new Set()).add(+t);
   if(img){atlasW=img.width;atlasH=img.height;ATL=img}
   // Same material, other mod: an item nothing makes (Immersive Engineering's Steel Ingot) that shares a specific group
