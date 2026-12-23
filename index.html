@@ -786,7 +786,7 @@ function panel(){
       h+=`<h4>What gives it</h4>`+(w||'<p class="note">Nothing in your exports makes or drops this. It may come from a structure, a villager trade or a command.</p>');
     }
     if(n.kids.length){h+=`<h4>Ingredients</h4>`+n.kids.map(k=>`<button class="ln${k.kind==='raw'?' raw':''}" data-n="${k.i}">${icon(k.id)}<span class="n">${esc(nm(k.id))}${k.tag&&(D.tags[k.tag]||[]).length>1?` <small style="color:#9cc2ff">or any of ${(D.tags[k.tag]||[]).length-1} others · click to pick</small>`:''}</span>${k.kind?`<span class="tg">${k.kind==='rep'?'drawn elsewhere':k.kind}</span>`:''}<span class="q">${esc(qty(k.id,k.need))}</span></button>`).join('')}
-    if(r){const by=outs(r).filter(o=>o[0]!==n.id);if(by.length)h+=`<h4>Also comes out</h4>`+by.map(([i,c])=>`<div class="ln">${icon(i)}<span class="n">${esc(nm(i))}</span><span class="q">${esc(qty(i,c*n.crafts))}</span></div>`).join('')}
+    if(r){const by=outs(r).filter(o=>o[0]!==n.id);if(by.length)h+=`<h4>Also comes out</h4>`+by.map(([i,c])=>`<div class="ln">${icon(i)}<span class="n">${esc(nm(i))}</span><span class="q">${esc(qty(i,c*n.crafts))}</span></div>`).join('');const ex=r[6]||[],xs=[];for(let k=0;k<ex.length;k+=3)xs.push([ex[k],ex[k+1],ex[k+2]]);if(xs.length)h+=`<h4>Small chance of also getting</h4>`+xs.map(([i,c,p])=>`<div class="ln">${icon(i)}<span class="n">${esc(nm(i))}</span><span class="q">${c>1?esc(qty(i,c))+' · ':''}${+(p*100).toFixed(1)}% each time</span></div>`).join('')}
     const path=[];for(let a=n;a;a=a.parent)path.unshift(a);
     h+=`<h4>Path from the top</h4><div class="path">${path.filter(a=>!a.virtual).map(a=>`<button data-n="${a.i}">${esc(nm(a.id))}</button>`).join('›')}</div>`;
     const canRaw=(byOut[n.id]||[]).length>0&&!n.mach;
