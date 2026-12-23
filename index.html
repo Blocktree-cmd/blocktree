@@ -20,9 +20,9 @@ input,select{background:#1a1e25;border:1px solid var(--line);border-radius:3px;p
 .ic{display:inline-block;width:16px;height:16px;background-image:url(atlas.webp);image-rendering:pixelated;flex:none;vertical-align:middle}
 #app{display:grid;grid-template-rows:28px 36px minmax(0,1fr) 26px;grid-template-columns:44px minmax(0,1fr) 320px;height:100vh;height:100dvh}
 @media(max-width:820px){#app{grid-template-columns:44px minmax(0,1fr);grid-template-rows:28px auto minmax(0,1fr) 40vh 26px}#side{grid-column:1/-1!important;grid-row:4!important;border-left:0!important;border-top:1px solid var(--line)}#status{grid-row:5!important}}
-@media(max-width:700px){#menu .m{display:none}#legend{display:none}#status>span:first-child{display:none}
+@media(max-width:700px){#menu .m{display:none}#app #legend{display:none}#status>span:first-child{display:none}
   #opts{gap:4px 8px;padding:4px 8px;font-size:12px}#opts .lbl{display:none}#sw{flex:1 1 100%}#opts label{gap:3px}#opts input[type=range]{width:64px!important}
-  #hot button{width:32px;height:32px}#hot button .ic{transform:scale(1.25)}#hot{bottom:6px}}
+  #app #hot button{width:32px;height:32px}#app #hot button .ic{transform:scale(1.25)}#app #hot{bottom:4px}#app #cv{height:calc(100% - 48px)}}
 </style>
 </head>
 <body>
@@ -282,7 +282,7 @@ function hashCol(i){let h=0;for(const ch of D.ids[i])h=(h*31+ch.charCodeAt(0))|0
 const fmt=n=>n>=1e6?(n/1e6).toFixed(2).replace(/\.?0+$/,'')+'M':n>=1000?Math.round(n).toLocaleString():n>=10?+n.toFixed(1)+'':+n.toFixed(2)+'';
 const qty=(i,n)=>isFluid(i)?fmt(n)+' mB':fmt(n)+'×';
 const FANNAME={'create:splashing':'Washing (fan + water)','create:haunting':'Haunting (fan + soul fire)','dndesires:freezing':'Freezing (fan + powder snow)','create_dragons_plus:freezing':'Freezing (fan + powder snow)','dndesires:sanding':'Sanding (fan + sand)','create_dragons_plus:sanding':'Sanding (fan + sand)','dndesires:seething':'Seething (fan + Blaze Burner)','dndesires:dragon_breathing':'Dragon breathing (fan + dragon head)','create_dragons_plus:ending':"Ending (fan + dragon's breath)"};
-const typeName=t=>{if(FANNAME[t])return FANNAME[t]+' · Create';const [ns,p]=t.split(':');return pretty((p||ns).replace(/_recipe$/,'').replace(/^crafting /,''))+(ns==='minecraft'?'':' · '+(D.mods[ns]||ns))};
+const typeName=t=>{if(t==='blocktree:same')return 'Same material, other mod';if(FANNAME[t])return FANNAME[t]+' · Create';const [ns,p]=t.split(':');return pretty((p||ns).replace(/_recipe$/,'').replace(/^crafting /,''))+(ns==='minecraft'?'':' · '+(D.mods[ns]||ns))};
 
 /* ---------- recipe choice ---------- */
 function rank(t){
@@ -308,6 +308,7 @@ function initMach(){
   const ph=label=>{const k='machine:'+label;if(!ix.has(k)){ix.set(k,D.ids.length);D.ids.push(k);D.names[D.ids.length-1]=label}return ix.get(k)};
   D.types.forEach((t,ti)=>{
     let m=MACH[t];
+    if(!m&&t==='blocktree:same')m=[];
     if(!m){if(t.startsWith('kubejs')||/crafting_(shaped|shapeless)$/.test(t)){m=['minecraft:crafting_table']}else{const[ns,pth]=t.includes(':')?t.split(':'):['minecraft',t];const c=[ns+':'+pth.replace(/_recipe$/,''),ns+':'+pth.replace(/ing$/,'er'),ns+':'+pth.replace(/ing$/,'')].find(k=>ix.has(k));m=c?[c]:['~'+typeName(t)+' station']}}
     machOf[ti]=m.map(k=>k[0]==='~'?ph(k.slice(1)):ix.get(k)).filter(x=>x!=null);
   });
@@ -487,9 +488,9 @@ function size(){const r=cv.getBoundingClientRect(),p=Math.min(devicePixelRatio,2
 const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;let anim=null;
 function goTo(x,y,k,instant){if(instant||RM){V.x=x;V.y=y;V.k=k;draw();return}const s0={...V},t0=performance.now(),D_=260;cancelAnimationFrame(anim);
   const step=t=>{const u=Math.min(1,(t-t0)/D_),e=1-Math.pow(1-u,3);V.x=s0.x+(x-s0.x)*e;V.y=s0.y+(y-s0.y)*e;V.k=s0.k+(k-s0.k)*e;paint();if(u<1)anim=requestAnimationFrame(step)};anim=requestAnimationFrame(step)}
-function fitTarget(){const[w,h]=size();const[a,b,c,d]=layout.bb||[0,0,1,1];let k=Math.min(2,Math.max(0.05,Math.min(w/(c-a),h/(d-b))));let x=w/2-(a+c)/2*k,y=h/2-(b+d)/2*k;if(k<0.5&&nodes.length>1)y=40-b*k;return[x,y,k]}
+function fitTarget(){let[w,h]=size();h=Math.min(h,cv.parentNode.clientHeight-Math.max(46,$('hot').offsetHeight+12));const[a,b,c,d]=layout.bb||[0,0,1,1];let k=Math.min(2,Math.max(0.05,Math.min(w/(c-a),h/(d-b))));let x=w/2-(a+c)/2*k,y=h/2-(b+d)/2*k;if(k<0.5&&nodes.length>1)y=40-b*k;return[x,y,k]}
 function fit(instant){const[x,y,k]=fitTarget();goTo(x,y,k,instant)}
-function startView(){const[x,y,k]=fitTarget();const[w]=size();if(k>=0.75||!nodes.length){goTo(x,y,k,true);return}const r=nodes[0],K=0.75;goTo(w/2-r.px*K,70-r.py*K+20,K,true)}
+function startView(){const[x,y,k]=fitTarget();const[w]=size();if(k>=0.75||!nodes.length){goTo(x,y,k,true);return}const r=nodes[0],K=0.75;goTo(w/2-r.px*K,(innerWidth<=700&&TABS.length<2?45:90)-r.py*K,K,true)}
 function focus(n){if(!n)return;const[w,h]=size();const k=Math.max(V.k,1);goTo(w/2-n.px*k,h/2-n.py*k,k)}
 function draw(){if(!need){need=true;requestAnimationFrame(paint)}}
 const pills=[];
@@ -881,6 +882,7 @@ function howTo(n){
   switch(t){
     case 'minecraft:crafting_shaped':case 'minecraft:crafting_shapeless':case 'immersiveengineering:shaped_fluid':case 'immersiveengineering:shapeless_fluid':case 'hbm:crafting_shaped':case 'hbm:crafting_shapeless':
       txt=`Open a <b>Crafting Table</b> and place ${list(used)} in the grid${/shapeless/.test(t)?' in any arrangement':' in the recipe pattern (press R for the JEI view)'}. Take out ${O}.`;break;
+    case 'blocktree:same':{const g=all[0];txt=`Nothing in the pack makes <b>${esc(nm(n.id))}</b> from ${esc(modOf(n.id))} directly, but it is the same material as the others in its group (${esc(nm(g?g[0]:n.id).replace(/^Any /,''))}), and those can be made, so the tree follows them. Recipes that ask for the group take any of them. A recipe that insists on this exact mod's item won't accept the others.`;break}
     case 'minecraft:smelting':txt=`Put ${list(used)} in the top slot of a <b>Furnace</b> with fuel (coal, charcoal or a lava bucket) underneath. Collect ${O} from the right. About 10 seconds each.`;break;
     case 'minecraft:blasting':txt=`Put ${list(used)} in a <b>Blast Furnace</b> with fuel underneath. It smelts twice as fast as a furnace and gives ${O}.`;break;
     case 'minecraft:smoking':txt=`Put ${list(used)} in a <b>Smoker</b> with fuel underneath to cook it into ${O}.`;break;
@@ -1199,6 +1201,26 @@ Promise.all([load(),loadAtlas()]).then(([d,img])=>{
   D.recipes.forEach((r,ri)=>{for(let k=0;k<r[1].length;k+=2){const o=r[1][k];(byOut[o]=byOut[o]||[]).push(ri)}});
   for(const[t,m] of Object.entries(D.tags))for(const x of m)(tagsOf[x]=tagsOf[x]||new Set()).add(+t);
   if(img){atlasW=img.width;atlasH=img.height;ATL=img}
+  // Same material, other mod: an item nothing makes (Immersive Engineering's Steel Ingot) that shares a specific group
+  // (#c:ingots/steel) with items that ARE made gets a link to the group, so the tree traces how to make steel.
+  { const SAME=D.types.push('blocktree:same')-1;
+    const FORM=/^(#|fluid#)c:(ingots|nuggets|plates|sheets|storage_blocks|raw_materials|raw_blocks|dusts|gems|rods|gears|wires|crushed_raw_materials)\/([a-z0-9_]+)$/;
+    const tagsByItem=[];for(const t in D.tags){const k=D.ids[t];const m_=k.match(FORM)||k.match(/^fluid#c:molten_([a-z0-9_]+)$/);if(!m_)continue;const mat=m_[3]||m_[1];
+      for(const m of D.tags[t])(tagsByItem[m]=tagsByItem[m]||[]).push([+t,mat])}
+    const made=i=>!!byOut[i];const real=new Set();for(let i=0;i<D.ids.length;i++)if(made(i))real.add(i);
+    const hasMat=(i,mat)=>D.ids[i].split(':').pop().includes(mat);
+    let added=0;
+    for(let i=0;i<D.ids.length;i++){
+      if(real.has(i)||!tagsByItem[i]||isTag(i))continue;
+      const h=D.hv[i]||[];if(h.some(r=>r[0]==='gen'||r[0]==='crop'||r[0]==='mob'))continue;
+      for(const[t,mat] of tagsByItem[i]){
+        if(!hasMat(i,mat))continue;
+        const others=(D.tags[t]||[]).filter(x=>x!==i&&real.has(x)&&hasMat(x,mat));if(!others.length)continue;
+        const g=D.ids.push('alt:same:'+D.ids[i])-1;D.tags[g]=others;D.names[g]='Any '+nm(t).replace(/^Any /,'');
+        const ri=D.recipes.push([SAME,[i,1],[g,1],[]])-1;byOut[i]=[ri];D.rawSet.delete(i);added++;break;
+      }
+    }
+    D.sameN=added; }
   initMach();
   // raw-marked items that still have a genuine crafting-table recipe (Oak Log -> Oak Wood, Moss + Cobble -> Mossy Cobblestone) get traced, not stopped.
   // A recipe doesn't count if it only unpacks something made from the item itself (storage blocks, slabs back to blocks).
